@@ -23,6 +23,7 @@ export interface Booking {
   preferred_time: string;
   status: 'pending' | 'approved' | 'completed' | 'cancelled';
   artist_notes?: string;
+  medical_conditions?: string;
   image_url?: string;
   created_at: string;
 }
@@ -162,5 +163,20 @@ export const bookingService = {
     }
     const current = getMockBookings();
     return current.find(b => b.id.toLowerCase() === id.toLowerCase() || b.customer_email.toLowerCase() === id.toLowerCase()) || null;
+  },
+
+  async delete(id: string): Promise<boolean> {
+    if (supabase) {
+      const { error } = await supabase
+        .from('bookings')
+        .delete()
+        .eq('id', id);
+      if (!error) return true;
+      console.error('Supabase delete error, falling back to mock:', error);
+    }
+    const current = getMockBookings();
+    const filtered = current.filter(b => b.id !== id);
+    saveMockBookings(filtered);
+    return true;
   }
 };

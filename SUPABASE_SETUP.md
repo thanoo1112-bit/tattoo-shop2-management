@@ -28,6 +28,7 @@ CREATE TABLE bookings (
   preferred_time TEXT NOT NULL,
   status TEXT DEFAULT 'pending',
   artist_notes TEXT,
+  medical_conditions TEXT,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now())
 );
 

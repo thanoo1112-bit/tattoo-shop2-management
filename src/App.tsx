@@ -25,7 +25,7 @@ import { bookingService, Booking, isSupabaseConfigured } from './supabase';
 import confetti from 'canvas-confetti';
 
 function App() {
-  const [activeTab, setActiveTab] = useState<'home' | 'booking' | 'tracker' | 'login' | 'dashboard'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'gallery' | 'booking' | 'tracker' | 'login' | 'dashboard'>('home');
   const [themeMode, setThemeMode] = useState<'light' | 'dark'>('light');
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [searchId, setSearchId] = useState('');
@@ -45,6 +45,11 @@ function App() {
   const [medicalConditions, setMedicalConditions] = useState('');
   const [imagePreview, setImagePreview] = useState('');
   const [slipPreview, setSlipPreview] = useState('');
+  const [showStudioModal, setShowStudioModal] = useState(false);
+  const [showSafetyModal, setShowSafetyModal] = useState(false);
+  const [showConsultModal, setShowConsultModal] = useState(false);
+  const [galleryFilter, setGalleryFilter] = useState('All');
+  const [zoomedGalleryPhoto, setZoomedGalleryPhoto] = useState<any>(null);
   const [submittedBooking, setSubmittedBooking] = useState<Booking | null>(null);
   const [matchedBookings, setMatchedBookings] = useState<Booking[]>([]);
   const [isScanningSlip, setIsScanningSlip] = useState<boolean>(false);
@@ -412,27 +417,28 @@ function App() {
           </div>
           <div className="nav-links">
             <a className={`nav-link ${activeTab === 'home' ? 'active' : ''}`} onClick={() => setActiveTab('home')}>หน้าแรก</a>
+            <a className={`nav-link ${activeTab === 'gallery' ? 'active' : ''}`} onClick={() => setActiveTab('gallery')}>ผลงานสัก</a>
             <a className={`nav-link ${activeTab === 'tracker' ? 'active' : ''}`} onClick={() => setActiveTab('tracker')}>ติดตามคิวสัก</a>
-            {isLoggedIn ? (
-              <>
-                <a className="nav-link" onClick={() => setActiveTab('dashboard')}>แดชบอร์ดช่าง</a>
-                <button className="nav-link" onClick={() => { setIsLoggedIn(false); setActiveTab('home'); }} style={{background: 'none', border: 'none', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer'}}><LogOut size={16} /> ออกจากระบบ</button>
-              </>
-            ) : (
-              <a className={`nav-link ${activeTab === 'login' ? 'active' : ''}`} onClick={() => setActiveTab('login')} style={{display: 'flex', alignItems: 'center', gap: '4px'}}><LogIn size={16} /> ช่างสักล็อกอิน</a>
-            )}
-            
-            {/* Theme Toggle Button */}
-            <button 
-              onClick={() => setThemeMode(themeMode === 'light' ? 'dark' : 'light')} 
-              className="nav-link"
-              style={{ background: 'none', border: '1px solid var(--border-color)', borderRadius: '0px', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0.4rem 0.6rem' }}
-              title={themeMode === 'light' ? 'เปิดโหมดกลางคืน (Dark Mode)' : 'เปิดโหมดกลางวัน (Light Mode)'}
-            >
-              {themeMode === 'light' ? <Moon size={16} /> : <Sun size={16} style={{ color: '#f59e0b' }} />}
-            </button>
+             <a className="nav-link nav-link-btn" onClick={() => { setSubmittedBooking(null); setActiveTab('booking'); }}>จองคิวออนไลน์</a>
 
-            <a className="nav-link nav-link-btn" onClick={() => { setSubmittedBooking(null); setActiveTab('booking'); }}>จองคิวออนไลน์</a>
+             {/* Theme Toggle Button */}
+             <button 
+               onClick={() => setThemeMode(themeMode === 'light' ? 'dark' : 'light')} 
+               className="nav-link"
+               style={{ background: 'none', border: '1px solid var(--border-color)', borderRadius: '0px', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0.4rem 0.6rem' }}
+               title={themeMode === 'light' ? 'เปิดโหมดกลางคืน (Dark Mode)' : 'เปิดโหมดกลางวัน (Light Mode)'}
+             >
+               {themeMode === 'light' ? <Moon size={16} /> : <Sun size={16} style={{ color: '#f59e0b' }} />}
+             </button>
+
+             {isLoggedIn ? (
+               <>
+                 <a className="nav-link" onClick={() => setActiveTab('dashboard')}>แดชบอร์ดช่าง</a>
+                 <button className="nav-link" onClick={() => { setIsLoggedIn(false); setActiveTab('home'); }} style={{background: 'none', border: 'none', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer'}}><LogOut size={16} /> ออกจากระบบ</button>
+               </>
+             ) : (
+               <a className={`nav-link ${activeTab === 'login' ? 'active' : ''}`} onClick={() => setActiveTab('login')} style={{display: 'flex', alignItems: 'center', gap: '4px'}}><LogIn size={16} /> ช่างสักล็อกอิน</a>
+             )}
           </div>
         </nav>
       )}
@@ -455,35 +461,35 @@ function App() {
           </div>
 
           <div className="bento-grid">
-            <div className="bento-card large">
+            <div className="bento-card large" onClick={() => { setGalleryFilter('All'); setActiveTab('gallery'); }}>
               <div className="bento-card-overlay"></div>
               <img 
                 src="https://images.unsplash.com/photo-1598371839696-5c5bb00bdc28?q=80&w=1000&auto=format&fit=crop" 
-                alt="Japanese Irezumi" 
+                alt="Tattoo Portfolio" 
                 className="bento-card-bg"
               />
               <div className="bento-card-content">
-                <span className="bento-tag">Featured Style</span>
-                <h3 className="bento-title">Traditional Japanese Irezumi</h3>
-                <p className="bento-desc">งานสไตล์ญี่ปุ่นโบราณ สีสด คมชัดลึก สวยสะกดตา ลงรายละเอียดประณีตเต็มแขน/เต็มหลัง</p>
+                <span className="bento-tag">Portfolio Collection</span>
+                <h3 className="bento-title">ผลงานสักทั้งหมด</h3>
+                <p className="bento-desc">ชมคลังภาพการออกแบบรอยสักจริงในหลากหลายสไตล์จากช่างสักฝีมือดีประจำร้าน</p>
               </div>
             </div>
 
-            <div className="bento-card tall">
+            <div className="bento-card tall" onClick={() => setShowConsultModal(true)}>
               <div className="bento-card-overlay"></div>
               <img 
-                src="https://images.unsplash.com/photo-1549490349-8643362247b5?q=80&w=1000&auto=format&fit=crop" 
-                alt="Neo-Tribal & Cyberpunk" 
+                src="https://images.unsplash.com/photo-1579783902614-a3fb3927b6a5?q=80&w=1000&auto=format&fit=crop" 
+                alt="Tattoo Consultation" 
                 className="bento-card-bg"
               />
               <div className="bento-card-content">
-                <span className="bento-tag">Modern Art</span>
-                <h3 className="bento-title">Cyberpunk Blackwork</h3>
-                <p className="bento-desc">ลายเส้นทึบที่เฉียบคมและทรงพลัง ดีไซน์สตรีทล้ำสมัยสไตล์อนาคต</p>
+                <span className="bento-tag">Free Consultation</span>
+                <h3 className="bento-title">ปรึกษางานสัก</h3>
+                <p className="bento-desc">พูดคุยประเมินราคากับช่างสัก คุยไอเดียแนวทางออกแบบลายสักและขนาดที่ต้องการทางช่องทางออนไลน์</p>
               </div>
             </div>
 
-            <div className="bento-card">
+            <div className="bento-card" onClick={() => { setActiveTab('booking'); setSubmittedBooking(null); }}>
               <div className="bento-card-content">
                 <div style={{ background: 'rgba(245, 158, 11, 0.1)', width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1.2rem' }}>
                   <Calendar style={{ color: '#f59e0b' }} />
@@ -493,17 +499,17 @@ function App() {
               </div>
             </div>
 
-            <div className="bento-card">
+            <div className="bento-card" onClick={() => setShowSafetyModal(true)}>
               <div className="bento-card-content">
-                <div style={{ background: 'rgba(225, 29, 72, 0.1)', width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1.2rem' }}>
-                  <Scissors style={{ color: '#e11d48' }} />
+                <div style={{ background: 'rgba(245, 158, 11, 0.1)', width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1.2rem' }}>
+                  <Shield style={{ color: '#f59e0b' }} />
                 </div>
                 <h3 className="bento-title" style={{ fontSize: '1.3rem' }}>สะอาด ปลอดภัย 100%</h3>
                 <p className="bento-desc">อุปกรณ์และเข็มสักผ่านการฆ่าเชื้อด้วยระบบสเตอริไลซ์มาตรฐานโรงพยาบาล สบายใจไร้กังวล</p>
               </div>
             </div>
 
-            <div className="bento-card wide">
+            <div className="bento-card wide" onClick={() => setShowStudioModal(true)}>
               <div className="bento-card-overlay"></div>
               <img 
                 src="https://images.unsplash.com/photo-1560066984-138dadb4c035?q=80&w=1000&auto=format&fit=crop" 
@@ -517,7 +523,7 @@ function App() {
               </div>
             </div>
 
-            <div className="bento-card wide">
+            <div className="bento-card wide" onClick={() => window.open('https://maps.google.com/?q=13.7563,100.5018', '_blank')}>
               <div className="bento-card-overlay"></div>
               <img 
                 src="https://images.unsplash.com/photo-1611501275019-9b5cda994e8d?q=80&w=1000&auto=format&fit=crop" 
@@ -531,6 +537,154 @@ function App() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Customer Gallery Tab */}
+      {activeTab === 'gallery' && (
+        <div className="container">
+          <div style={{ textAlign: 'center', marginBottom: '3rem' }}>
+            <span style={{ color: '#f59e0b', fontSize: '0.85rem', fontWeight: 700, letterSpacing: '2px', textTransform: 'uppercase' }}>Tattoo Portfolio</span>
+            <h2 style={{ fontFamily: 'var(--font-heading)', fontWeight: 800, fontSize: '2.8rem', marginTop: '0.5rem' }}>แกลเลอรีผลงานสัก</h2>
+            <p style={{ color: 'var(--text-secondary)', marginTop: '0.5rem' }}>รวมผลงานระดับพรีเมียมจากทีมช่างของ 157 TATTOO STUDIO เลือกแนวที่ต้องการเพื่อเริ่มจองคิว</p>
+          </div>
+
+          {/* Filter Categories */}
+          <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap', marginBottom: '2.5rem' }}>
+            {['All', 'Minimalist Line Art', 'Traditional Japanese (Irezumi)', 'Cyberpunk Blackwork / Neo-Tribal', 'Realism (เหมือนจริง)', 'Chicano & Graywash'].map(category => (
+              <button
+                key={category}
+                className={`btn ${galleryFilter === category ? 'btn-gold' : 'btn-outline'}`}
+                style={{ padding: '0.5rem 1rem', fontSize: '0.8rem', fontFamily: 'var(--font-body)' }}
+                onClick={() => setGalleryFilter(category)}
+              >
+                {category === 'All' ? 'ทั้งหมด' : category.split(' (')[0]}
+              </button>
+            ))}
+          </div>
+
+          {/* Gallery Portfolio Grid */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '2rem' }}>
+            {[
+              {
+                id: 1,
+                style: 'Traditional Japanese (Irezumi)',
+                title: 'Ryu & Sakura Full Sleeve',
+                description: 'ลายมังกรพาดผ่านกิ่งซากุระ ลงสีสไตล์ญี่ปุ่นโบราณ คมชัดลึกและมีความหมายมงคล',
+                img: 'https://images.unsplash.com/photo-1598371839696-5c5bb00bdc28?q=80&w=800&auto=format&fit=crop',
+                artist: 'ช่างสักประจำร้าน',
+                placement: 'แขน (Arm)',
+                time: '3 รอบ (Sessions)'
+              },
+              {
+                id: 2,
+                style: 'Cyberpunk Blackwork / Neo-Tribal',
+                title: 'Geometric Neo-Tribal Chest Piece',
+                description: 'ลายเส้นเรขาคณิตผสานความเป็นไซเบอร์พังก์ ลายทึบสีดำดุดันและสมมาตรอย่างเฉียบคม',
+                img: 'https://images.unsplash.com/photo-1549490349-8643362247b5?q=80&w=800&auto=format&fit=crop',
+                artist: 'ช่างสักประจำร้าน',
+                placement: 'หน้าอก (Chest)',
+                time: '2 รอบ (Sessions)'
+              },
+              {
+                id: 3,
+                style: 'Minimalist Line Art',
+                title: 'Minimal Moon & Wave',
+                description: 'ลายพระจันทร์และเกลียวคลื่นขนาดเล็ก ลายเส้นคมกริบสไตล์มินิมอลเรียบหรูดูแพง',
+                img: 'https://images.unsplash.com/photo-1590156546746-c233f2a0ef81?q=80&w=800&auto=format&fit=crop',
+                artist: 'ช่างสักประจำร้าน',
+                placement: 'ข้อมือ (Wrist)',
+                time: '1 รอบ (Sessions)'
+              },
+              {
+                id: 4,
+                style: 'Realism (เหมือนจริง)',
+                title: 'Lion Portrait Back Piece',
+                description: 'ภาพเหมือนหัวสิงโต ลงเงาละเอียดแสงเงาเสมือนจริง แสดงพลังและความน่าเกรงขาม',
+                img: 'https://images.unsplash.com/photo-1562157873-818bc0726f68?q=80&w=800&auto=format&fit=crop',
+                artist: 'ช่างสักประจำร้าน',
+                placement: 'แผ่นหลัง (Back)',
+                time: '4 รอบ (Sessions)'
+              },
+              {
+                id: 5,
+                style: 'Chicano & Graywash',
+                title: 'Chicano Hand Rose',
+                description: 'ลายดอกกุหลาบหลังมือ ลงสีสไตล์เกรย์วอชเงาดำไล่เฉด สวยเข้มมีสไตล์เฉพาะตัว',
+                img: 'https://images.unsplash.com/photo-1611501275019-9b5cda994e8d?q=80&w=800&auto=format&fit=crop',
+                artist: 'ช่างสักประจำร้าน',
+                placement: 'หลังมือ (Hand)',
+                time: '1 รอบ (Sessions)'
+              },
+              {
+                id: 6,
+                style: 'Minimalist Line Art',
+                title: 'Abstract Face Contour',
+                description: 'ลายเส้นเดี่ยววาดโครงหน้าแนวนามธรรม เรียบหรู สะท้อนศิลปะที่เรียบง่ายแต่ลึกซึ้ง',
+                img: 'https://images.unsplash.com/photo-1598371839696-5c5bb00bdc28?q=80&w=800&auto=format&fit=crop',
+                artist: 'ช่างสักประจำร้าน',
+                placement: 'น่อง (Calf)',
+                time: '1 รอบ (Sessions)'
+              }
+            ]
+              .filter(item => galleryFilter === 'All' || item.style === galleryFilter)
+              .map(item => (
+                <div
+                  key={item.id}
+                  className="bento-card"
+                  style={{ minHeight: '350px', padding: 0 }}
+                  onClick={() => setZoomedGalleryPhoto(item)}
+                >
+                  <div className="bento-card-overlay" style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.2) 60%, transparent 100%)' }}></div>
+                  <img src={item.img} alt={item.title} className="bento-card-bg" style={{ filter: 'grayscale(0.2)' }} />
+                  <div className="bento-card-content" style={{ padding: '1.5rem', color: '#fff' }}>
+                    <span style={{ fontSize: '0.7rem', color: '#f59e0b', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: 'bold' }}>{item.style}</span>
+                    <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.3rem', margin: '0.25rem 0 0.5rem 0' }}>{item.title}</h3>
+                    <p style={{ fontSize: '0.8rem', color: '#ddd', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{item.description}</p>
+                  </div>
+                </div>
+              ))}
+          </div>
+
+          {/* Zoomed Portfolio Item Modal */}
+          {zoomedGalleryPhoto && (
+            <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.9)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', backdropFilter: 'blur(8px)' }} onClick={() => setZoomedGalleryPhoto(null)}>
+              <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', maxWidth: '800px', width: '100%', padding: '2rem', position: 'relative', boxShadow: 'var(--shadow-flat)' }} onClick={e => e.stopPropagation()}>
+                <button style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: 'var(--text-primary)' }} onClick={() => setZoomedGalleryPhoto(null)}>✕</button>
+                
+                <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '2rem' }}>
+                  <img src={zoomedGalleryPhoto.img} alt={zoomedGalleryPhoto.title} style={{ width: '100%', height: '400px', objectFit: 'cover', border: '1px solid var(--border-color)' }} />
+                  
+                  <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', textAlign: 'left' }}>
+                    <div>
+                      <span style={{ color: '#f59e0b', fontSize: '0.8rem', fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '1px' }}>{zoomedGalleryPhoto.style}</span>
+                      <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.8rem', margin: '0.5rem 0 1rem 0', color: 'var(--accent-color)' }}>{zoomedGalleryPhoto.title}</h3>
+                      <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: '1.6', marginBottom: '1.5rem' }}>{zoomedGalleryPhoto.description}</p>
+                      
+                      <div style={{ fontSize: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.5rem', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
+                        <div>📍 <strong>ตำแหน่งสัก:</strong> {zoomedGalleryPhoto.placement}</div>
+                        <div>⏱️ <strong>เวลาที่ใช้:</strong> {zoomedGalleryPhoto.time}</div>
+                        <div>👤 <strong>ช่างสัก:</strong> {zoomedGalleryPhoto.artist}</div>
+                      </div>
+                    </div>
+
+                    <button 
+                      className="btn btn-gold" 
+                      style={{ width: '100%', marginTop: '2rem' }}
+                      onClick={() => {
+                        setTattooStyle(zoomedGalleryPhoto.style);
+                        setActiveTab('booking');
+                        setZoomedGalleryPhoto(null);
+                        setSubmittedBooking(null);
+                      }}
+                    >
+                      จองคิวด้วยสไตล์งานนี้
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1073,6 +1227,7 @@ function App() {
           </form>
         </div>
       )}
+
 
       {/* Artist Dashboard */}
       {activeTab === 'dashboard' && (
@@ -1972,6 +2127,85 @@ function App() {
               </div>
             )}
           </main>
+        </div>
+      )}
+
+      {/* Studio Atmosphere Modal */}
+      {showStudioModal && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.85)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', backdropFilter: 'blur(8px)' }} onClick={() => setShowStudioModal(false)}>
+          <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', maxWidth: '700px', width: '100%', padding: '2rem', position: 'relative', boxShadow: 'var(--shadow-flat)' }} onClick={e => e.stopPropagation()}>
+            <button style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: 'var(--text-primary)' }} onClick={() => setShowStudioModal(false)}>✕</button>
+            <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.8rem', color: 'var(--accent-color)', marginBottom: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>📸 บรรยากาศภายใน 157 TATTOO</h3>
+            <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '0.9rem' }}>สัมผัสความเป็นส่วนตัวในสตูดิโอระบบปิดที่เงียบสงบ สะอาดสะอ้าน และเพลิดเพลินกับดนตรีตลอดช่วงการทำงาน</p>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.5rem' }}>
+              <img src="https://images.unsplash.com/photo-1560066984-138dadb4c035?q=80&w=600&auto=format&fit=crop" alt="Interior 1" style={{ width: '100%', height: '180px', objectFit: 'cover', border: '1px solid var(--border-color)' }} />
+              <img src="https://images.unsplash.com/photo-1598371839696-5c5bb00bdc28?q=80&w=600&auto=format&fit=crop" alt="Interior 2" style={{ width: '100%', height: '180px', objectFit: 'cover', border: '1px solid var(--border-color)' }} />
+            </div>
+            <button className="btn btn-gold" style={{ width: '100%' }} onClick={() => { setShowStudioModal(false); setActiveTab('booking'); }}>จองคิวสัมผัสประสบการณ์จริง</button>
+          </div>
+        </div>
+      )}
+
+      {/* Safety & Sterilization Modal */}
+      {showSafetyModal && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.85)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', backdropFilter: 'blur(8px)' }} onClick={() => setShowSafetyModal(false)}>
+          <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', maxWidth: '600px', width: '100%', padding: '2rem', position: 'relative', boxShadow: 'var(--shadow-flat)' }} onClick={e => e.stopPropagation()}>
+            <button style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: 'var(--text-primary)' }} onClick={() => setShowSafetyModal(false)}>✕</button>
+            <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.8rem', color: 'var(--accent-color)', marginBottom: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>🛡️ มาตรฐานความสะอาดระดับโรงพยาบาล</h3>
+            <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '0.9rem' }}>ทางร้าน 157 TATTOO STUDIO ให้ความสำคัญกับความปลอดภัยและสุขอนามัยของลูกค้าสูงสุดเป็นอันดับแรก</p>
+            <div style={{ fontSize: '0.85rem', lineHeight: '1.6', display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.5rem', color: 'var(--text-primary)', textAlign: 'left' }}>
+              <div>🟢 <strong>เข็มและกระบอกเข็มชิ้นเดี่ยว (Single-use disposable needles)</strong>: แกะกล่องใหม่ต่อหน้าลูกค้าทุกครั้ง ใช้ครั้งเดียวแล้วทิ้งลงถังขยะชีวภาพทันที</div>
+              <div>🟢 <strong>การอบฆ่าเชื้อทางการแพทย์ (Autoclave Sterilization)</strong>: อุปกรณ์จับยึดโลหะผ่านการอบความดันไอน้ำร้อนสูงระดับมาตรฐานห้องผ่าตัด</div>
+              <div>🟢 <strong>สีกรดแบรนด์นำเข้าแท้ 100% (Imported FDA Inks)</strong>: ปลอดภัย ไม่ก่อการแพ้หรือระคายเคืองต่อผิวหนัง สีติดทนนานไม่เพี้ยน</div>
+              <div>🟢 <strong>ความสะอาดในพื้นที่ปฏิบัติงาน (Sanitized Workspace)</strong>: ทำความสะอาดเตียงและเครื่องมือด้วยน้ำยาฆ่าเชื้อเกรดโรงพยาบาลก่อนและหลังสักทุกครั้ง</div>
+            </div>
+            <button className="btn btn-gold" style={{ width: '100%' }} onClick={() => setShowSafetyModal(false)}>เข้าใจแล้ว ปลอดภัยมั่นใจได้</button>
+          </div>
+        </div>
+      )}
+
+      {/* Tattoo Consultation Modal */}
+      {showConsultModal && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.85)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', backdropFilter: 'blur(8px)' }} onClick={() => setShowConsultModal(false)}>
+          <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', maxWidth: '500px', width: '100%', padding: '2.5rem', position: 'relative', boxShadow: 'var(--shadow-flat)', textAlign: 'center' }} onClick={e => e.stopPropagation()}>
+            <button style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: 'var(--text-primary)' }} onClick={() => setShowConsultModal(false)}>✕</button>
+            
+            <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.8rem', color: 'var(--accent-color)', marginBottom: '0.5rem' }}>💬 ปรึกษางานสัก</h3>
+            <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '0.85rem' }}>สามารถส่งรูปภาพแบบร่าง หรือคุยคอนเซ็ปต์งานสักกับช่างเพื่อประเมินราคาได้ฟรีทางช่องทางด้านล่างนี้</p>
+            
+            <div style={{ backgroundColor: 'var(--bg-darker)', border: '1px solid var(--border-color)', padding: '1.5rem', borderRadius: '0px', marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem' }}>
+              <div style={{ width: '120px', height: '120px', backgroundColor: '#fff', border: '1px solid var(--border-color)', padding: '0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                {/* Mock QR Code representation in luxury style */}
+                <div style={{ border: '4px solid #1a1a1a', width: '100px', height: '100px', display: 'flex', flexWrap: 'wrap', contentVisibility: 'auto' }}>
+                  <div style={{ width: '30px', height: '30px', backgroundColor: '#1a1a1a' }}></div>
+                  <div style={{ width: '40px', height: '30px', backgroundColor: '#fff' }}></div>
+                  <div style={{ width: '30px', height: '30px', backgroundColor: '#1a1a1a' }}></div>
+                  <div style={{ width: '50px', height: '30px', backgroundColor: '#1a1a1a' }}></div>
+                  <div style={{ width: '50px', height: '30px', backgroundColor: '#fff' }}></div>
+                  <div style={{ width: '30px', height: '40px', backgroundColor: '#1a1a1a' }}></div>
+                  <div style={{ width: '40px', height: '40px', backgroundColor: '#1a1a1a' }}></div>
+                  <div style={{ width: '30px', height: '40px', backgroundColor: '#fff' }}></div>
+                </div>
+              </div>
+              <div style={{ fontSize: '0.9rem', fontWeight: 'bold', color: 'var(--text-primary)' }}>📱 LINE ID: <span style={{ color: '#f59e0b' }}>@157tattoo</span></div>
+              <a 
+                href="https://line.me" 
+                target="_blank" 
+                rel="noopener noreferrer" 
+                className="btn btn-gold" 
+                style={{ padding: '0.4rem 1rem', fontSize: '0.8rem', textDecoration: 'none', display: 'inline-block' }}
+              >
+                เพิ่มเพื่อนทาง LINE
+              </a>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.85rem', color: 'var(--text-primary)', textAlign: 'left', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
+              <div>📸 <strong>Instagram:</strong> @157tattoo_studio</div>
+              <div>📞 <strong>เบอร์โทรศัพท์ร้าน:</strong> 085-157-1571 (12:00 - 21:00 น.)</div>
+            </div>
+
+            <button className="btn btn-outline" style={{ width: '100%', marginTop: '1.5rem' }} onClick={() => setShowConsultModal(false)}>ปิดหน้าต่าง</button>
+          </div>
         </div>
       )}
     </div>

@@ -178,6 +178,7 @@ body {
   justify-content: flex-end;
   padding: 1.75rem;
   box-shadow: var(--shadow-flat);
+  cursor: pointer;
 }
 
 .bento-card:hover {

@@ -10,6 +10,13 @@ export const supabase = isSupabaseConfigured
   ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
   : null;
 
+export interface TattooSession {
+  session_number: number;
+  notes: string;
+  photo_url?: string;
+  date: string;
+}
+
 // Mock database using localStorage
 export interface Booking {
   id: string;
@@ -25,6 +32,11 @@ export interface Booking {
   artist_notes?: string;
   medical_conditions?: string;
   image_url?: string;
+  deposit_slip_url?: string;
+  deposit_amount?: number;
+  total_price?: number;
+  is_deposit_verified?: boolean;
+  sessions?: TattooSession[];
   created_at: string;
 }
 
@@ -124,27 +136,27 @@ export const bookingService = {
   },
 
   async updateStatus(id: string, status: Booking['status'], artist_notes?: string): Promise<Booking | null> {
+    const updateData: Partial<Booking> = { status };
+    if (artist_notes !== undefined) updateData.artist_notes = artist_notes;
+    return bookingService.updateBooking(id, updateData);
+  },
+
+  async updateBooking(id: string, updates: Partial<Booking>): Promise<Booking | null> {
     if (supabase) {
-      const updateData: Partial<Booking> = { status };
-      if (artist_notes !== undefined) updateData.artist_notes = artist_notes;
-      
       const { data, error } = await supabase
         .from('bookings')
-        .update(updateData)
+        .update(updates)
         .eq('id', id)
         .select()
         .single();
       if (!error) return data as Booking;
-      console.error('Supabase update error, falling back to mock:', error);
+      console.error('Supabase updateBooking error, falling back to mock:', error);
     }
 
     const current = getMockBookings();
     const index = current.findIndex(b => b.id === id);
     if (index !== -1) {
-      current[index].status = status;
-      if (artist_notes !== undefined) {
-        current[index].artist_notes = artist_notes;
-      }
+      current[index] = { ...current[index], ...updates };
       saveMockBookings(current);
       return current[index];
     }

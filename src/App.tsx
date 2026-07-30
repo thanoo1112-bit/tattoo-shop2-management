@@ -17,12 +17,51 @@ import {
   Info,
   Sun,
   Moon,
-  Layers,
   DollarSign,
+  Layers,
   Shield
 } from 'lucide-react';
-import { bookingService, Booking, isSupabaseConfigured } from './supabase';
+import { bookingService, Booking, PortfolioItem, isSupabaseConfigured } from './supabase';
 import confetti from 'canvas-confetti';
+
+const compressImage = (file: File, maxWidth: number, maxHeight: number, quality: number): Promise<string> => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.readAsDataURL(file);
+    reader.onload = (event) => {
+      const img = new Image();
+      img.src = event.target?.result as string;
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        let width = img.width;
+        let height = img.height;
+        if (width > height) {
+          if (width > maxWidth) {
+            height = Math.round((height * maxWidth) / width);
+            width = maxWidth;
+          }
+        } else {
+          if (height > maxHeight) {
+            width = Math.round((width * maxHeight) / height);
+            height = maxHeight;
+          }
+        }
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          resolve(dataUrl);
+        } else {
+          resolve(event.target?.result as string);
+        }
+      };
+      img.onerror = () => resolve(event.target?.result as string);
+    };
+    reader.onerror = (err) => reject(err);
+  });
+};
 
 function App() {
   const [activeTab, setActiveTab] = useState<'home' | 'gallery' | 'booking' | 'tracker' | 'login' | 'dashboard'>('home');
@@ -44,19 +83,20 @@ function App() {
   const [description, setDescription] = useState('');
   const [medicalConditions, setMedicalConditions] = useState('');
   const [imagePreview, setImagePreview] = useState('');
+  const [placementPhoto, setPlacementPhoto] = useState('');
   const [slipPreview, setSlipPreview] = useState('');
   const [showStudioModal, setShowStudioModal] = useState(false);
   const [showSafetyModal, setShowSafetyModal] = useState(false);
   const [showConsultModal, setShowConsultModal] = useState(false);
   const [galleryFilter, setGalleryFilter] = useState('All');
   const [zoomedGalleryPhoto, setZoomedGalleryPhoto] = useState<any>(null);
+  const [zoomedImage, setZoomedImage] = useState<string | null>(null);
+  const [selectedBookingDetails, setSelectedBookingDetails] = useState<Booking | null>(null);
   const [submittedBooking, setSubmittedBooking] = useState<Booking | null>(null);
-  const [matchedBookings, setMatchedBookings] = useState<Booking[]>([]);
+
+  // QR / Slip Scanner Sim States
   const [isScanningSlip, setIsScanningSlip] = useState<boolean>(false);
   const [slipData, setSlipData] = useState<{ bank: string; date: string; amount: number; ref: string } | null>(null);
-  const [assessingBookingId, setAssessingBookingId] = useState<string | null>(null);
-  const [inputTotalPrice, setInputTotalPrice] = useState<number>(0);
-  const [inputDepositAmount, setInputDepositAmount] = useState<number>(0);
 
   // Auth States
   const [username, setUsername] = useState('');
@@ -68,29 +108,46 @@ function App() {
   const [dashSection, setDashSection] = useState<'bookings' | 'crm' | 'sessions' | 'payments' | 'aftercare'>('bookings');
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [crmSearch, setCrmSearch] = useState('');
-  const [aftercareGuidelines, setAftercareGuidelines] = useState<string>(() => {
-    return localStorage.getItem('157_aftercare_guidelines') || 
-      `• ลอกพลาสติกพันแผลสักออกหลังผ่านไป 2-4 ชั่วโมง\n• ล้างทำความสะอาดรอยสักด้วยน้ำสะอาดหรือสบู่อ่อนสูตรโยน (หลีกเลี่ยงการถูแรงๆ)\n• ซับให้แห้งสนิทด้วยกระดาษทิชชู่สะอาด\n• ทายาสำหรับแผลสัก (เช่น Bepanthen Ointment) บางๆ วันละ 2-3 ครั้ง\n• หลีกเลี่ยงการอาบน้ำอุ่นจัด การว่ายน้ำ และการแช่อ่างอาบน้ำ 2 สัปดาห์\n• หลีกเลี่ยงแสงแดดโดยตรงอย่างน้อย 2-3 สัปดาห์แรก\n• ห้ามแกะ เกา หรือดึงสะเก็ดแผลสักเด็ดขาด ปล่อยให้ลอกตามธรรมชาติเพื่อถนอมสีหมึกสัก`;
-  });
+  const [calendarDate, setCalendarDate] = useState<Date>(new Date());
 
-  // Blocked Dates State
+  // Bento Grid states
+  const [selectedBentoBooking, setSelectedBentoBooking] = useState<Booking | null>(null);
+  const [selectedQueueBooking, setSelectedQueueBooking] = useState<Booking | null>(null);
+  const [selectedCalendarDateString, setSelectedCalendarDateString] = useState<string>(() => {
+    const today = new Date();
+    return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  });
+  const [privateNotes, setPrivateNotes] = useState<string[]>(() => {
+    return JSON.parse(localStorage.getItem('157_private_notes') || '["#157-8921: Customer sensitive to certain inks. Needs special needle. Deposit cash.", "#157-8800: Rework, existing outline, bold style."]');
+  });
+  const [newPrivateNote, setNewPrivateNote] = useState('');
   const [blockedDates, setBlockedDates] = useState<string[]>(() => {
     return JSON.parse(localStorage.getItem('157_blocked_dates') || '[]');
   });
 
-  // Calendar monthly navigation states
-  const [currentMonth, setCurrentMonth] = useState(new Date().getMonth());
-  const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
+  // Artist Price Input States
+  const [inputTotalPrice, setInputTotalPrice] = useState<number>(0);
+  const [inputDepositAmount, setInputDepositAmount] = useState<number>(0);
 
-  // Session tracker active editing booking state
-  const [selectedBookingForSession, setSelectedBookingForSession] = useState<Booking | null>(null);
+  // Artist Session progress States
+  const [sessionBookingId, setSessionBookingId] = useState<string | null>(null);
   const [sessionNotes, setSessionNotes] = useState('');
-  const [sessionPhoto, setSessionPhoto] = useState('');
 
-  // Payment editing states
-  const [editingPriceId, setEditingPriceId] = useState<string | null>(null);
-  const [editingPriceValue, setEditingPriceValue] = useState<number>(0);
-  const [editingDepositValue, setEditingDepositValue] = useState<number>(0);
+  // Tattoo Aftercare Guidelines State
+  const [aftercareGuidelines, setAftercareGuidelines] = useState<string>(() => {
+    return localStorage.getItem('157_aftercare_guidelines') || 
+      '1. ห้ามให้แผลโดนน้ำโดยตรงในช่วง 24 ชั่วโมงแรก\n2. ทายาบำรุงรอยสักสม่ำเสมอหลังทำความสะอาดแผล\n3. หลีกเลี่ยงแสงแดดจัดและการเกา/แกะแผลสักเด็ดขาด';
+  });
+
+  // Dynamic Portfolio States
+  const [portfolioItems, setPortfolioItems] = useState<PortfolioItem[]>([]);
+  const [newPortfolioTitle, setNewPortfolioTitle] = useState('');
+  const [newPortfolioStyle, setNewPortfolioStyle] = useState('Minimalist Line Art');
+  const [newPortfolioPlacement, setNewPortfolioPlacement] = useState('แขน (Arm)');
+  const [newPortfolioTime, setNewPortfolioTime] = useState('1 รอบ (Sessions)');
+  const [newPortfolioDesc, setNewPortfolioDesc] = useState('');
+  const [newPortfolioImage, setNewPortfolioImage] = useState('');
+  const [editingPortfolioId, setEditingPortfolioId] = useState<string | null>(null);
 
   // Load bookings from DB/LocalStorage
   const loadAllBookings = async () => {
@@ -102,113 +159,19 @@ function App() {
     }
   };
 
+  const loadAllPortfolio = async () => {
+    try {
+      const data = await bookingService.getPortfolioItems();
+      setPortfolioItems(data);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
   useEffect(() => {
     loadAllBookings();
+    loadAllPortfolio();
   }, [activeTab]);
-
-  // Client-side image compressor helper
-  const compressImage = (file: File, maxW = 1200, maxH = 1200, quality = 0.7): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onload = (event) => {
-        const img = new Image();
-        img.src = event.target?.result as string;
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          let width = img.width;
-          let height = img.height;
-
-          if (width > height) {
-            if (width > maxW) {
-              height = Math.round((height * maxW) / width);
-              width = maxW;
-            }
-          } else {
-            if (height > maxH) {
-              width = Math.round((width * maxH) / height);
-              height = maxH;
-            }
-          }
-
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(img, 0, 0, width, height);
-            const dataUrl = canvas.toDataURL('image/jpeg', quality);
-            resolve(dataUrl);
-          } else {
-            resolve(event.target?.result as string);
-          }
-        };
-        img.onerror = () => {
-          resolve(event.target?.result as string);
-        };
-      };
-      reader.onerror = (err) => reject(err);
-    });
-  };
-
-  // Handle image upload and base64 conversion with compression
-  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 10 * 1024 * 1024) {
-        alert('กรุณาเลือกไฟล์ภาพที่มีขนาดไม่เกิน 10MB');
-        return;
-      }
-      try {
-        const compressedBase64 = await compressImage(file, 1200, 1200, 0.7);
-        setImagePreview(compressedBase64);
-      } catch (err) {
-        alert('เกิดข้อผิดพลาดในการโหลดรูปภาพ');
-      }
-    }
-  };
-
-  // Handle deposit slip upload with compression and simulated QR scan
-  const handleSlipChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 10 * 1024 * 1024) {
-        alert('กรุณาเลือกไฟล์ภาพสลิปที่มีขนาดไม่เกิน 10MB');
-        return;
-      }
-      setIsScanningSlip(true);
-      setSlipPreview('');
-      setSlipData(null);
-      
-      try {
-        const compressedBase64 = await compressImage(file, 1000, 1000, 0.7);
-        setTimeout(() => {
-          setSlipPreview(compressedBase64);
-          setIsScanningSlip(false);
-          setSlipData({
-            bank: ['ธนาคารกสิกรไทย (K-Bank)', 'ธนาคารไทยพาณิชย์ (SCB)', 'ธนาคารกรุงเทพ (BBL)', 'ธนาคารกรุงไทย (KTB)'][Math.floor(Math.random() * 4)],
-            date: new Date().toLocaleString('th-TH'),
-            amount: trackedBooking ? (trackedBooking.deposit_amount || 0) : 1000,
-            ref: '2026' + String(Math.floor(1000000000 + Math.random() * 9000000000))
-          });
-        }, 1500);
-      } catch (err) {
-        setIsScanningSlip(false);
-        alert('เกิดข้อผิดพลาดในการโหลดรูปภาพสลิป');
-      }
-    }
-  };
-
-  // Toggle blocking date
-  const toggleBlockDate = (dateStr: string) => {
-    let updated = [...blockedDates];
-    if (updated.includes(dateStr)) {
-      updated = updated.filter(d => d !== dateStr);
-    } else {
-      updated.push(dateStr);
-    }
-    setBlockedDates(updated);
-    localStorage.setItem('157_blocked_dates', JSON.stringify(updated));
-  };
 
   // Handle Form Submission
   const handleBookingSubmit = async (e: React.FormEvent) => {
@@ -218,27 +181,11 @@ function App() {
       return;
     }
 
-    if (blockedDates.includes(preferredDate)) {
-      alert('ขออภัยครับ วันดังกล่าวช่างสักงดรับคิวชั่วคราวเนื่องจากติดธุระ กรุณาเลือกวันที่อื่น');
+    // Check if date is blocked by the artist
+    const storedBlocked = JSON.parse(localStorage.getItem('157_blocked_dates') || '[]');
+    if (storedBlocked.includes(preferredDate)) {
+      alert('ขออภัย วันที่ท่านเลือกคิวของทางร้านเต็มหรือช่างงดรับงานในวันดังกล่าว กรุณาเลือกวันอื่นเพื่อทำการนัดหมาย');
       return;
-    }
-
-    // Validate that if date is today, the time is not in the past
-    const today = new Date();
-    const yyyy = today.getFullYear();
-    const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const dd = String(today.getDate()).padStart(2, '0');
-    const todayStr = `${yyyy}-${mm}-${dd}`;
-
-    if (preferredDate === todayStr) {
-      const currentHours = today.getHours();
-      const currentMinutes = today.getMinutes();
-      const [selectedHours, selectedMinutes] = preferredTime.split(':').map(Number);
-      
-      if (selectedHours < currentHours || (selectedHours === currentHours && selectedMinutes <= currentMinutes)) {
-        alert(`ขออภัยครับ วันนัดหมายเป็นวันนี้ กรุณาเลือกเวลาที่อยู่หลังจากเวลาปัจจุบัน (เลยเวลา ${String(currentHours).padStart(2, '0')}:${String(currentMinutes).padStart(2, '0')} น. ขึ้นไป)`);
-        return;
-      }
     }
 
     try {
@@ -251,12 +198,9 @@ function App() {
         size_cm: sizeCm,
         preferred_date: preferredDate,
         preferred_time: preferredTime,
+        reference_image_url: imagePreview,
+        placement_photo_url: placementPhoto,
         medical_conditions: medicalConditions,
-        image_url: imagePreview,
-        deposit_slip_url: '',
-        deposit_amount: 0,
-        total_price: 0,
-        is_deposit_verified: false,
         artist_notes: description ? `รายละเอียดจากลูกค้า: ${description}` : ''
       });
       setSubmittedBooking(newBooking);
@@ -276,9 +220,61 @@ function App() {
       setDescription('');
       setMedicalConditions('');
       setImagePreview('');
-      setSlipPreview('');
+      setPlacementPhoto('');
     } catch (err) {
       alert('เกิดข้อผิดพลาดในการบันทึกข้อมูล กรุณาลองใหม่อีกครั้ง');
+    }
+  };
+
+  // Handle image upload and base64 conversion with compression
+  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      if (file.size > 10 * 1024 * 1024) {
+        alert('รูปภาพอ้างอิงมีขนาดเกิน 10MB');
+        return;
+      }
+      try {
+        const compressedBase64 = await compressImage(file, 1200, 1200, 0.7);
+        setImagePreview(compressedBase64);
+      } catch (err) {
+        alert('เกิดข้อผิดพลาดในการโหลดรูปภาพ');
+      }
+    }
+  };
+
+  // Handle deposit slip upload with compression and simulator
+  const handleSlipChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      if (file.size > 10 * 1024 * 1024) {
+        alert('สลิปมัดจำมีขนาดเกิน 10MB');
+        return;
+      }
+      try {
+        const compressedBase64 = await compressImage(file, 1000, 1000, 0.7);
+        setSlipPreview(compressedBase64);
+
+        // Run simulated OCR Scanner
+        setIsScanningSlip(true);
+        setSlipData(null);
+        setTimeout(() => {
+          setIsScanningSlip(false);
+          const mockBanks = ['KBANK', 'SCB', 'BANGKOK BANK', 'KRUNGSRI', 'TTB'];
+          const randomBank = mockBanks[Math.floor(Math.random() * mockBanks.length)];
+          const today = new Date().toLocaleDateString('th-TH');
+          // Match expected deposit amount or random
+          const expectedDeposit = trackedBooking?.deposit_amount || 1000;
+          setSlipData({
+            bank: randomBank,
+            date: today,
+            amount: expectedDeposit,
+            ref: 'REF' + Math.floor(100000000 + Math.random() * 900000000)
+          });
+        }, 1500);
+      } catch (err) {
+        alert('เกิดข้อผิดพลาดในการประมวลผลสลิป');
+      }
     }
   };
 
@@ -287,35 +283,17 @@ function App() {
     e.preventDefault();
     setSearchError('');
     setTrackedBooking(null);
-    setMatchedBookings([]);
-    
-    const query = searchId.trim();
-    if (!query) return;
+    if (!searchId.trim()) return;
 
     try {
-      // 1. Try lookup by exact Booking ID
-      const res = await bookingService.getById(query);
+      const res = await bookingService.getById(searchId.trim());
       if (res) {
         setTrackedBooking(res);
-        return;
-      }
-
-      // 2. Fallback search by email or phone
-      const all = await bookingService.getAll();
-      const matched = all.filter(b => 
-        b.customer_email.toLowerCase() === query.toLowerCase() || 
-        b.customer_phone.replace(/[-\s]/g, '') === query.replace(/[-\s]/g, '')
-      );
-
-      if (matched.length === 1) {
-        setTrackedBooking(matched[0]);
-      } else if (matched.length > 1) {
-        setMatchedBookings(matched);
       } else {
-        setSearchError('ไม่พบข้อมูลคิวจองที่สอดคล้องกับรหัสจอง อีเมล หรือเบอร์โทรศัพท์นี้');
+        setSearchError('ไม่พบข้อมูลการจองด้วยรหัสคิวหรืออีเมลนี้');
       }
     } catch (err) {
-      setSearchError('เกิดข้อผิดพลาดในการตรวจสอบคิวในระบบ');
+      setSearchError('เกิดข้อผิดพลาดในระบบ');
     }
   };
 
@@ -346,25 +324,6 @@ function App() {
     }
   };
 
-  // Delete Booking
-  const deleteBooking = async (id: string) => {
-    if (window.confirm('คุณแน่ใจหรือไม่ว่าต้องการลบข้อมูลคิวนี้ออกจากระบบอย่างถาวร? การดำเนินการนี้ไม่สามารถกู้คืนได้')) {
-      try {
-        const success = await bookingService.delete(id);
-        if (success) {
-          setBookings(prev => prev.filter(b => b.id !== id));
-          if (trackedBooking && trackedBooking.id === id) {
-            setTrackedBooking(null);
-          }
-          alert('ลบข้อมูลคิวเรียบร้อยแล้ว');
-        }
-      } catch (err) {
-        console.error(err);
-        alert('เกิดข้อผิดพลาดในการลบข้อมูล');
-      }
-    }
-  };
-
   // Status badges helper
   const getStatusBadge = (status: Booking['status']) => {
     switch (status) {
@@ -379,11 +338,19 @@ function App() {
     }
   };
 
-  // Filter bookings for active status tab
-  const filteredBookingsByStatus = bookings.filter(b => {
-    if (filterStatus !== 'all' && b.status !== filterStatus) return false;
-    return true;
-  });
+  const formatThaiDate = (dateStr: string | undefined | null) => {
+    if (!dateStr) return '-';
+    const parts = dateStr.split('-');
+    if (parts.length !== 3) return dateStr;
+    const year = parseInt(parts[0]);
+    const month = parseInt(parts[1]);
+    const day = parseInt(parts[2]);
+    const months = [
+      'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
+      'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'
+    ];
+    return `${day} ${months[month - 1] || ''} ${year + 543}`;
+  };
 
   // Unique CRM customers
   const crmCustomers = Array.from(new Set(bookings.map(b => b.customer_email.toLowerCase())))
@@ -419,26 +386,26 @@ function App() {
             <a className={`nav-link ${activeTab === 'home' ? 'active' : ''}`} onClick={() => setActiveTab('home')}>หน้าแรก</a>
             <a className={`nav-link ${activeTab === 'gallery' ? 'active' : ''}`} onClick={() => setActiveTab('gallery')}>ผลงานสัก</a>
             <a className={`nav-link ${activeTab === 'tracker' ? 'active' : ''}`} onClick={() => setActiveTab('tracker')}>ติดตามคิวสัก</a>
-             <a className="nav-link nav-link-btn" onClick={() => { setSubmittedBooking(null); setActiveTab('booking'); }}>จองคิวออนไลน์</a>
+            <a className="nav-link nav-link-btn" onClick={() => { setSubmittedBooking(null); setActiveTab('booking'); }}>จองคิวออนไลน์</a>
 
-             {/* Theme Toggle Button */}
-             <button 
-               onClick={() => setThemeMode(themeMode === 'light' ? 'dark' : 'light')} 
-               className="nav-link"
-               style={{ background: 'none', border: '1px solid var(--border-color)', borderRadius: '0px', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0.4rem 0.6rem' }}
-               title={themeMode === 'light' ? 'เปิดโหมดกลางคืน (Dark Mode)' : 'เปิดโหมดกลางวัน (Light Mode)'}
-             >
-               {themeMode === 'light' ? <Moon size={16} /> : <Sun size={16} style={{ color: '#f59e0b' }} />}
-             </button>
+            {/* Theme Toggle Button */}
+            <button 
+              onClick={() => setThemeMode(themeMode === 'light' ? 'dark' : 'light')} 
+              className="nav-link"
+              style={{ background: 'none', border: '1px solid var(--border-color)', borderRadius: '0px', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0.4rem 0.6rem' }}
+              title={themeMode === 'light' ? 'เปิดโหมดกลางคืน (Dark Mode)' : 'เปิดโหมดกลางวัน (Light Mode)'}
+            >
+              {themeMode === 'light' ? <Moon size={16} /> : <Sun size={16} style={{ color: '#f59e0b' }} />}
+            </button>
 
-             {isLoggedIn ? (
-               <>
-                 <a className="nav-link" onClick={() => setActiveTab('dashboard')}>แดชบอร์ดช่าง</a>
-                 <button className="nav-link" onClick={() => { setIsLoggedIn(false); setActiveTab('home'); }} style={{background: 'none', border: 'none', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer'}}><LogOut size={16} /> ออกจากระบบ</button>
-               </>
-             ) : (
-               <a className={`nav-link ${activeTab === 'login' ? 'active' : ''}`} onClick={() => setActiveTab('login')} style={{display: 'flex', alignItems: 'center', gap: '4px'}}><LogIn size={16} /> ช่างสักล็อกอิน</a>
-             )}
+            {isLoggedIn ? (
+              <>
+                <a className="nav-link" onClick={() => setActiveTab('dashboard')}>แดชบอร์ดช่าง</a>
+                <button className="nav-link" onClick={() => { setIsLoggedIn(false); setActiveTab('home'); }} style={{background: 'none', border: 'none', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer'}}><LogOut size={16} /> ออกจากระบบ</button>
+              </>
+            ) : (
+              <a className={`nav-link ${activeTab === 'login' ? 'active' : ''}`} onClick={() => setActiveTab('login')} style={{display: 'flex', alignItems: 'center', gap: '4px'}}><LogIn size={16} /> ช่างสักล็อกอิน</a>
+            )}
           </div>
         </nav>
       )}
@@ -565,68 +532,7 @@ function App() {
 
           {/* Gallery Portfolio Grid */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '2rem' }}>
-            {[
-              {
-                id: 1,
-                style: 'Traditional Japanese (Irezumi)',
-                title: 'Ryu & Sakura Full Sleeve',
-                description: 'ลายมังกรพาดผ่านกิ่งซากุระ ลงสีสไตล์ญี่ปุ่นโบราณ คมชัดลึกและมีความหมายมงคล',
-                img: 'https://images.unsplash.com/photo-1598371839696-5c5bb00bdc28?q=80&w=800&auto=format&fit=crop',
-                artist: 'ช่างสักประจำร้าน',
-                placement: 'แขน (Arm)',
-                time: '3 รอบ (Sessions)'
-              },
-              {
-                id: 2,
-                style: 'Cyberpunk Blackwork / Neo-Tribal',
-                title: 'Geometric Neo-Tribal Chest Piece',
-                description: 'ลายเส้นเรขาคณิตผสานความเป็นไซเบอร์พังก์ ลายทึบสีดำดุดันและสมมาตรอย่างเฉียบคม',
-                img: 'https://images.unsplash.com/photo-1549490349-8643362247b5?q=80&w=800&auto=format&fit=crop',
-                artist: 'ช่างสักประจำร้าน',
-                placement: 'หน้าอก (Chest)',
-                time: '2 รอบ (Sessions)'
-              },
-              {
-                id: 3,
-                style: 'Minimalist Line Art',
-                title: 'Minimal Moon & Wave',
-                description: 'ลายพระจันทร์และเกลียวคลื่นขนาดเล็ก ลายเส้นคมกริบสไตล์มินิมอลเรียบหรูดูแพง',
-                img: 'https://images.unsplash.com/photo-1590156546746-c233f2a0ef81?q=80&w=800&auto=format&fit=crop',
-                artist: 'ช่างสักประจำร้าน',
-                placement: 'ข้อมือ (Wrist)',
-                time: '1 รอบ (Sessions)'
-              },
-              {
-                id: 4,
-                style: 'Realism (เหมือนจริง)',
-                title: 'Lion Portrait Back Piece',
-                description: 'ภาพเหมือนหัวสิงโต ลงเงาละเอียดแสงเงาเสมือนจริง แสดงพลังและความน่าเกรงขาม',
-                img: 'https://images.unsplash.com/photo-1562157873-818bc0726f68?q=80&w=800&auto=format&fit=crop',
-                artist: 'ช่างสักประจำร้าน',
-                placement: 'แผ่นหลัง (Back)',
-                time: '4 รอบ (Sessions)'
-              },
-              {
-                id: 5,
-                style: 'Chicano & Graywash',
-                title: 'Chicano Hand Rose',
-                description: 'ลายดอกกุหลาบหลังมือ ลงสีสไตล์เกรย์วอชเงาดำไล่เฉด สวยเข้มมีสไตล์เฉพาะตัว',
-                img: 'https://images.unsplash.com/photo-1611501275019-9b5cda994e8d?q=80&w=800&auto=format&fit=crop',
-                artist: 'ช่างสักประจำร้าน',
-                placement: 'หลังมือ (Hand)',
-                time: '1 รอบ (Sessions)'
-              },
-              {
-                id: 6,
-                style: 'Minimalist Line Art',
-                title: 'Abstract Face Contour',
-                description: 'ลายเส้นเดี่ยววาดโครงหน้าแนวนามธรรม เรียบหรู สะท้อนศิลปะที่เรียบง่ายแต่ลึกซึ้ง',
-                img: 'https://images.unsplash.com/photo-1598371839696-5c5bb00bdc28?q=80&w=800&auto=format&fit=crop',
-                artist: 'ช่างสักประจำร้าน',
-                placement: 'น่อง (Calf)',
-                time: '1 รอบ (Sessions)'
-              }
-            ]
+            {portfolioItems
               .filter(item => galleryFilter === 'All' || item.style === galleryFilter)
               .map(item => (
                 <div
@@ -722,22 +628,10 @@ function App() {
                   <span style={{ color: 'var(--text-secondary)' }}>ตำแหน่ง / ขนาด:</span>
                   <span>{submittedBooking.placement} / ~{submittedBooking.size_cm} ซม.</span>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: 'var(--text-secondary)' }}>วันเวลานัดหมาย:</span>
                   <span>{submittedBooking.preferred_date} เวลา {submittedBooking.preferred_time} น.</span>
                 </div>
-                {submittedBooking.medical_conditions && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#e11d48', fontWeight: 'bold' }}>
-                    <span style={{ color: 'var(--text-secondary)' }}>โรคประจำตัว/ภูมิแพ้:</span>
-                    <span>{submittedBooking.medical_conditions}</span>
-                  </div>
-                )}
-                {submittedBooking.image_url && (
-                  <div style={{ marginTop: '0.85rem', borderTop: '1px solid var(--border-color)', paddingTop: '0.85rem' }}>
-                    <span style={{ color: 'var(--text-secondary)', display: 'block', marginBottom: '0.5rem' }}>รูปภาพอ้างอิง:</span>
-                    <img src={submittedBooking.image_url} alt="Reference" style={{ maxWidth: '100%', maxHeight: '200px', display: 'block', border: 'var(--border-width) solid var(--border-color)' }} />
-                  </div>
-                )}
               </div>
 
               <blockquote style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', borderLeft: '3px solid var(--border-color)', paddingLeft: '1rem', textAlign: 'left', marginBottom: '2rem', fontStyle: 'italic' }}>
@@ -791,11 +685,11 @@ function App() {
               </div>
 
               <div className="form-group">
-                <label className="form-label">ภูมิแพ้หรือโรคประจำตัว (ถ้ามี)</label>
+                <label className="form-label">โรคประจำตัวหรือยาประจำตัว (ถ้ามี)</label>
                 <input 
                   type="text" 
                   className="form-input" 
-                  placeholder="ตัวอย่าง: แพ้แอลกอฮอล์, โรคหัวใจ, แพ้โลหะ (หากไม่มี ให้เว้นว่างไว้)"
+                  placeholder="ตัวอย่าง: แพ้แอลกอฮอล์, โรคหัวใจ, แพ้โลหะ (หากไม่มี สามารถเว้นว่างไว้ได้)"
                   value={medicalConditions}
                   onChange={e => setMedicalConditions(e.target.value)}
                 />
@@ -872,6 +766,8 @@ function App() {
                 </div>
               </div>
 
+
+
               <div className="form-group">
                 <label className="form-label">อัปโหลดภาพอ้างอิง/แบบร่าง (ขนาดไม่เกิน 10MB)</label>
                 <input 
@@ -897,14 +793,41 @@ function App() {
               </div>
 
               <div className="form-group">
-                <label className="form-label">ข้อมูลเพิ่มเติมหรือรายละเอียดลายนัดหมาย</label>
-                <textarea 
-                  rows={4} 
-                  className="form-textarea" 
-                  placeholder="เขียนอธิบายรายละเอียดเพิ่มเติม..."
-                  value={description}
-                  onChange={e => setDescription(e.target.value)}
-                ></textarea>
+                <label className="form-label">อัปโหลดภาพถ่ายบริเวณผิวหนัง/สรีระที่จะสัก (เพื่อให้ช่างสักประเมินรูปร่างและขนาด - ขนาดไม่เกิน 10MB)</label>
+                <input 
+                  type="file" 
+                  accept="image/*"
+                  className="form-input" 
+                  style={{ padding: '0.5rem' }}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      if (file.size > 10 * 1024 * 1024) {
+                        alert('รูปภาพมีขนาดเกิน 10MB');
+                        return;
+                      }
+                      try {
+                        const compressedBase64 = await compressImage(file, 1000, 1000, 0.7);
+                        setPlacementPhoto(compressedBase64);
+                      } catch (err) {
+                        alert('เกิดข้อผิดพลาดในการโหลดรูปภาพ');
+                      }
+                    }
+                  }}
+                />
+                {placementPhoto && (
+                  <div style={{ marginTop: '1rem', border: 'var(--border-width) solid var(--border-color)', padding: '0.5rem', display: 'inline-block', backgroundColor: 'var(--bg-card)' }}>
+                    <img src={placementPhoto} alt="Placement Spot Preview" style={{ maxWidth: '150px', maxHeight: '150px', display: 'block' }} />
+                    <button 
+                      type="button" 
+                      className="btn btn-outline" 
+                      style={{ padding: '0.2rem 0.5rem', fontSize: '0.8rem', marginTop: '0.5rem', width: '100%' }}
+                      onClick={() => setPlacementPhoto('')}
+                    >
+                      ลบรูปภาพ
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div style={{ marginTop: '2.5rem' }}>
@@ -941,46 +864,6 @@ function App() {
             </div>
           )}
 
-          {matchedBookings.length > 0 && (
-            <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', padding: '1.5rem', marginBottom: '1.5rem' }}>
-              <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.75rem' }}>
-                พบรายการคิวจองที่ตรงกัน {matchedBookings.length} รายการ กรุณาเลือกรายการที่ต้องการ:
-              </span>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                {matchedBookings.map(b => (
-                  <div 
-                    key={b.id} 
-                    onClick={() => {
-                      setTrackedBooking(b);
-                      setMatchedBookings([]);
-                    }}
-                    style={{ 
-                      border: '1px solid var(--border-color)', 
-                      padding: '1rem', 
-                      cursor: 'pointer', 
-                      display: 'flex', 
-                      justifyContent: 'space-between', 
-                      alignItems: 'center',
-                      transition: 'all 0.2s ease',
-                      backgroundColor: 'rgba(0,0,0,0.01)'
-                    }}
-                    onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--bg-darker)'}
-                    onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'rgba(0,0,0,0.01)'}
-                  >
-                    <div>
-                      <div style={{ fontFamily: 'monospace', fontWeight: 'bold', color: 'var(--accent-color)' }}>{b.id}</div>
-                      <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>วันที่สัก: {b.preferred_date} เวลา {b.preferred_time} น.</div>
-                      <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>ลายสัก: {b.tattoo_style} ({b.placement})</div>
-                    </div>
-                    <div>
-                      {getStatusBadge(b.status)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
           {trackedBooking && (
             <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', borderRadius: '0px', padding: '2rem', boxShadow: 'var(--shadow-flat)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', borderBottom: 'var(--border-width) solid var(--border-color)', paddingBottom: '1rem' }}>
@@ -998,6 +881,12 @@ function App() {
                   <span style={{ color: 'var(--text-secondary)' }}>ผู้จอง:</span>
                   <span>{trackedBooking.customer_name}</span>
                 </div>
+                {trackedBooking.medical_conditions && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', borderBottom: '1px solid rgba(0,0,0,0.05)', paddingBottom: '0.5rem' }}>
+                    <span style={{ color: 'var(--text-secondary)' }}>โรคประจำตัว:</span>
+                    <span style={{ color: '#e11d48', fontWeight: 'bold' }}>{trackedBooking.medical_conditions}</span>
+                  </div>
+                )}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', borderBottom: '1px solid rgba(0,0,0,0.05)', paddingBottom: '0.5rem' }}>
                   <span style={{ color: 'var(--text-secondary)' }}>สไตล์รอยสัก:</span>
                   <span>{trackedBooking.tattoo_style}</span>
@@ -1010,120 +899,34 @@ function App() {
                   <span style={{ color: 'var(--text-secondary)' }}>วัน-เวลาจอง:</span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><Calendar size={14} /> {trackedBooking.preferred_date} &nbsp; <Clock size={14} /> {trackedBooking.preferred_time} น.</span>
                 </div>
-                {trackedBooking.medical_conditions && (
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', borderBottom: '1px solid rgba(0,0,0,0.05)', paddingBottom: '0.5rem', color: '#e11d48' }}>
-                    <span style={{ color: 'var(--text-secondary)' }}>โรคประจำตัว/ภูมิแพ้:</span>
-                    <span style={{ fontWeight: 'bold' }}>{trackedBooking.medical_conditions}</span>
-                  </div>
-                )}
 
-                {/* Deposit Details for client upload in tracker */}
-                {trackedBooking.status === 'pending' && (
-                  <div style={{ backgroundColor: 'rgba(245, 158, 11, 0.05)', border: 'var(--border-width) dashed var(--border-color)', padding: '1.2rem', marginTop: '0.5rem' }}>
-                    {(!trackedBooking.deposit_amount || trackedBooking.deposit_amount === 0) ? (
-                      <div style={{ color: '#f59e0b', fontWeight: 'bold', fontSize: '0.85rem' }}>
-                        ⏳ กำลังรอช่างสักตรวจสอบข้อมูลแบบสักและแจ้งยอดเงินมัดจำ...
-                      </div>
-                    ) : (
-                      <div>
-                        <div style={{ marginBottom: '0.85rem' }}>
-                          <span style={{ fontSize: '0.85rem', display: 'block', color: 'var(--text-secondary)' }}>ประเมินราคาและแจ้งโอนมัดจำ:</span>
-                          <span style={{ fontSize: '1.1rem', fontWeight: 'bold' }}>ยอดมัดจำ: <span style={{ color: '#f59e0b' }}>{trackedBooking.deposit_amount.toLocaleString()} บาท</span></span>
-                          {trackedBooking.total_price && trackedBooking.total_price > 0 ? (
-                            <span style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                              (ราคาสักเต็มที่ประเมิน: {trackedBooking.total_price.toLocaleString()} บาท / ค้างชำระหน้าร้าน: {Math.max(0, trackedBooking.total_price - trackedBooking.deposit_amount).toLocaleString()} บาท)
-                            </span>
-                          ) : null}
-                        </div>
-
-                        {!trackedBooking.deposit_slip_url ? (
-                          <div>
-                            <div style={{ fontSize: '0.8rem', backgroundColor: 'var(--bg-card)', padding: '0.85rem', border: 'var(--border-width) solid var(--border-color)', marginBottom: '0.85rem' }}>
-                              <strong>🏦 ช่องทางโอนมัดจำ:</strong><br />
-                              ธนาคารกสิกรไทย (K-Bank)<br />
-                              เลขบัญชี: 157-1-57157-1<br />
-                              ชื่อบัญชี: ร้านสัก 157 TATTOO STUDIO
-                            </div>
-                            <div className="form-group" style={{ marginBottom: '0.5rem' }}>
-                              <label className="form-label" style={{ fontSize: '0.8rem' }}>แนบหลักฐานสลิปโอนเงิน</label>
-                              <input 
-                                type="file" 
-                                accept="image/*" 
-                                className="form-input" 
-                                style={{ padding: '0.35rem', fontSize: '0.8rem' }}
-                                onChange={handleSlipChange}
-                              />
-                            </div>
-                            {isScanningSlip && (
-                              <div style={{ padding: '1rem', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-darker)', textAlign: 'center', marginBottom: '0.85rem' }}>
-                                <div className="spinner" style={{ display: 'inline-block', width: '20px', height: '20px', border: '3px solid rgba(0,0,0,0.1)', borderTop: '3px solid var(--accent-color)', borderRadius: '50%', animation: 'spin 1s linear infinite', marginBottom: '0.5rem' }}></div>
-                                <div style={{ fontSize: '0.8rem', fontWeight: 'bold' }}>🔍 กำลังถอดรหัสข้อมูล QR Code บน e-Slip...</div>
-                              </div>
-                            )}
-
-                            {slipData && slipPreview && (
-                              <div style={{ marginBottom: '0.85rem', border: '1px solid var(--border-color)', padding: '1rem', backgroundColor: 'var(--bg-darker)' }}>
-                                <span style={{ fontSize: '0.8rem', fontWeight: 'bold', color: '#10b981', display: 'block', marginBottom: '0.5rem' }}>✓ ตรวจสอบความถูกต้องของสลิปธนาคารสำเร็จ:</span>
-                                <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-                                  <img src={slipPreview} alt="Slip Preview" style={{ maxWidth: '60px', maxHeight: '60px', display: 'block', border: '1px solid var(--border-color)' }} />
-                                  <div style={{ fontSize: '0.8rem', lineHeight: '1.4' }}>
-                                    <div><strong>สลิปจาก:</strong> {slipData.bank}</div>
-                                    <div><strong>รหัสอ้างอิง:</strong> {slipData.ref}</div>
-                                    <div><strong>วัน-เวลาโอน:</strong> {slipData.date}</div>
-                                    <div><strong>ยอดมัดจำที่โอน:</strong> <strong style={{ color: '#10b981' }}>{slipData.amount.toLocaleString()} บาท</strong></div>
-                                  </div>
-                                </div>
-                                <button 
-                                  type="button" 
-                                  className="btn btn-gold" 
-                                  style={{ padding: '0.4rem 0.6rem', fontSize: '0.8rem', marginTop: '0.75rem', width: '100%' }}
-                                  onClick={async () => {
-                                    const updated = await bookingService.updateBooking(trackedBooking.id, {
-                                      deposit_slip_url: slipPreview
-                                    });
-                                    if (updated) {
-                                      setTrackedBooking(updated);
-                                      setSlipPreview('');
-                                      setSlipData(null);
-                                      alert('อัปโหลดส่งสลิปมัดจำสำเร็จแล้ว! ช่างสักจะทำการตรวจสอบระบบต่อไป');
-                                    }
-                                  }}
-                                >
-                                  ยืนยันและส่งหลักฐานโอนเงิน
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <div style={{ color: '#10b981', fontSize: '0.85rem', fontWeight: 'bold' }}>
-                            ✓ แนบหลักฐานสลิปมัดจำแล้ว กำลังรอช่างตรวจสอบและอนุมัติคิว
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-                
-                {trackedBooking.status === 'approved' && (
-                  <div style={{ backgroundColor: 'rgba(16, 185, 129, 0.05)', border: 'var(--border-width) solid #10b981', padding: '1rem', marginTop: '0.5rem', color: '#10b981', fontSize: '0.85rem', fontWeight: 'bold' }}>
-                    🎉 ยืนยันยอดมัดจำและคิวงานจองสำเร็จเรียบร้อย! เจอกันที่ร้านในวันนัดหมายครับ
-                  </div>
-                )}
-
-                {trackedBooking.status === 'completed' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '0.5rem' }}>
-                    <div style={{ backgroundColor: 'rgba(59, 130, 246, 0.05)', border: 'var(--border-width) solid #3b82f6', padding: '1rem', color: '#2563eb', fontSize: '0.85rem', fontWeight: 'bold' }}>
-                      🎉 งานสักเสร็จสมบูรณ์เสร็จเรียบร้อย! ขอบคุณที่ไว้วางใจใช้บริการ 157 TATTOO
+                {/* Price assessed details */}
+                {trackedBooking.total_price && trackedBooking.total_price > 0 ? (
+                  <div style={{ borderTop: '1px solid var(--border-color)', borderBottom: '1px solid var(--border-color)', padding: '1rem 0', margin: '0.5rem 0' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                      <span style={{ color: 'var(--text-secondary)' }}>ราคาประเมินรวม:</span>
+                      <strong style={{ color: 'var(--accent-color)', fontSize: '1.2rem' }}>฿{trackedBooking.total_price.toLocaleString()}</strong>
                     </div>
-                    
-                    <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', padding: '1.5rem', borderRadius: '0px' }}>
-                      <h5 style={{ color: 'var(--accent-color)', fontSize: '1rem', marginBottom: '0.75rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        🌿 คู่มือการแนะนำการดูแลแผลหลังสัก:
-                      </h5>
-                      <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)', whiteSpace: 'pre-wrap', lineHeight: '1.6' }}>
-                        {aftercareGuidelines}
-                      </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: 'var(--text-secondary)' }}>เงินมัดจำที่ต้องชำระ (เพื่อยืนยันคิว):</span>
+                      <strong style={{ color: '#f59e0b', fontSize: '1.2rem' }}>฿{trackedBooking.deposit_amount?.toLocaleString() || '1,000'}</strong>
                     </div>
+                  </div>
+                ) : null}
+
+                {/* Reference image thumbnail */}
+                {trackedBooking.reference_image_url && (
+                  <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
+                    <span style={{ color: 'var(--text-secondary)', display: 'block', marginBottom: '0.5rem' }}>รูปภาพอ้างอิงที่อัปโหลด:</span>
+                    <img src={trackedBooking.reference_image_url} alt="Reference" style={{ maxWidth: '200px', maxHeight: '200px', display: 'block', border: '1px solid var(--border-color)' }} />
+                  </div>
+                )}
+
+                {/* Placement spot photo */}
+                {trackedBooking.placement_photo_url && (
+                  <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
+                    <span style={{ color: 'var(--text-secondary)', display: 'block', marginBottom: '0.5rem' }}>ภาพถ่ายบริเวณที่จะสัก (เพื่อประเมินสรีระ):</span>
+                    <img src={trackedBooking.placement_photo_url} alt="Placement Area" style={{ maxWidth: '200px', maxHeight: '200px', display: 'block', border: '1px solid var(--border-color)' }} />
                   </div>
                 )}
                 
@@ -1133,46 +936,89 @@ function App() {
                     <p style={{ fontSize: '0.9rem', color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }}>{trackedBooking.artist_notes}</p>
                   </div>
                 )}
-              </div>
 
-              {/* Client-side Cancel Button */}
-              {(trackedBooking.status === 'pending' || trackedBooking.status === 'approved') && (
-                <div style={{ marginTop: '1.5rem', borderTop: '1px solid rgba(0,0,0,0.08)', paddingTop: '1.2rem', display: 'flex', justifyContent: 'flex-end' }}>
-                  <button 
-                    className="btn btn-outline" 
-                    style={{ color: '#e11d48', borderColor: 'rgba(225, 29, 72, 0.2)', padding: '0.5rem 1rem', fontSize: '0.85rem' }}
-                    onClick={async () => {
-                      if (window.confirm('คุณแน่ใจหรือไม่ว่าต้องการยกเลิกการจองคิวสักนี้? การดำเนินการนี้ไม่สามารถย้อนกลับได้')) {
-                        const reason = window.prompt('กรุณาระบุเหตุผลในการยกเลิกคิวสักของคุณ:');
-                        if (reason === null) return; // Client clicked cancel on prompt
-                        if (!reason.trim()) {
-                          alert('กรุณากรอกเหตุผลในการยกเลิกคิวงาน');
-                          return;
-                        }
-                        
-                        const currentNotes = trackedBooking.artist_notes || '';
-                        const updatedNotes = currentNotes + (currentNotes ? '\n' : '') + `[ลูกค้ากดยกเลิกคิว] เหตุผล: ${reason}`;
-                        
+                {/* Client Deposit slip upload section */}
+                {trackedBooking.status === 'pending' && trackedBooking.total_price && trackedBooking.total_price > 0 && !trackedBooking.deposit_slip_url && (
+                  <div style={{ marginTop: '1.5rem', padding: '1.5rem', backgroundColor: 'var(--bg-darker)', border: '1px dashed var(--border-color)', textAlign: 'center' }}>
+                    <h5 style={{ color: '#f59e0b', fontSize: '1rem', marginBottom: '0.75rem' }}>แนบสลิปโอนมัดจำเพื่อยืนยันวันนัดคิวสัก</h5>
+                    <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1.2rem' }}>โอนเงินจำนวน <strong>฿{trackedBooking.deposit_amount || 1000}</strong> เข้าบัญชี ธ.กสิกรไทย 157-X-XXXXX-X (ร้าน 157 Tattoo)</p>
+                    
+                    <input 
+                      type="file" 
+                      accept="image/*" 
+                      className="form-input" 
+                      style={{ padding: '0.5rem', width: '100%', marginBottom: '1rem' }} 
+                      onChange={handleSlipChange} 
+                    />
+
+                    {isScanningSlip && (
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', margin: '1rem 0' }}>
+                        <div className="spinner" style={{ width: '32px', height: '32px', border: '3px solid rgba(255,255,255,0.1)', borderTopColor: '#f59e0b', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
+                        <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>ระบบกำลังจำลองการสแกนความถูกต้องของสลิปโอนเงิน...</span>
+                      </div>
+                    )}
+
+                    {slipData && (
+                      <div style={{ backgroundColor: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.2)', padding: '1rem', marginBottom: '1rem', textAlign: 'left', fontSize: '0.85rem' }}>
+                        <div style={{ color: '#10b981', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '0.5rem' }}>
+                          <CheckCircle2 size={16} /> ตรวจสอบ e-Slip สำเร็จ (จำลอง)
+                        </div>
+                        <div>ธนาคารผู้โอน: {slipData.bank}</div>
+                        <div>วันที่ทำรายการ: {slipData.date}</div>
+                        <div>ยอดเงินโอนมัดจำ: ฿{slipData.amount} (ตรงตามยอด)</div>
+                        <div>เลขที่อ้างอิง: {slipData.ref}</div>
+                      </div>
+                    )}
+
+                    {slipPreview && (
+                      <div style={{ marginBottom: '1.2rem' }}>
+                        <img src={slipPreview} alt="Slip" style={{ maxWidth: '150px', border: '1px solid var(--border-color)' }} />
+                      </div>
+                    )}
+
+                    <button 
+                      className="btn btn-gold" 
+                      style={{ width: '100%' }} 
+                      disabled={!slipPreview || isScanningSlip}
+                      onClick={async () => {
                         try {
-                          const updated = await bookingService.updateBooking(trackedBooking.id, {
-                            status: 'cancelled',
-                            artist_notes: updatedNotes
-                          });
+                          const updated = await bookingService.updateSlip(trackedBooking.id, slipPreview);
                           if (updated) {
                             setTrackedBooking(updated);
-                            loadAllBookings();
-                            alert('ดำเนินการยกเลิกคิวงานสำเร็จเรียบร้อย');
+                            setSlipPreview('');
+                            setSlipData(null);
+                            alert('ส่งหลักฐานสลิปโอนมัดจำเรียบร้อยแล้ว ช่างจะเข้าตรวจสอบระบบคิวและปรับปรุงสถานะคิวเป็นยืนยันเร็วๆ นี้');
                           }
-                        } catch (e) {
-                          alert('เกิดข้อผิดพลาดในการยกเลิกคิว กรุณาลองใหม่อีกครั้ง');
+                        } catch (err) {
+                          alert('เกิดข้อผิดพลาดในการบันทึกสลิป');
                         }
-                      }
-                    }}
-                  >
-                    ยกเลิกการจองคิว
-                  </button>
-                </div>
-              )}
+                      }}
+                    >
+                      ส่งหลักฐานสลิปโอนเงินมัดจำ
+                    </button>
+                  </div>
+                )}
+
+                {/* If deposit slip submitted but status is still pending (Waiting for verification) */}
+                {trackedBooking.status === 'pending' && trackedBooking.deposit_slip_url && (
+                  <div style={{ marginTop: '1.5rem', padding: '1.5rem', backgroundColor: 'rgba(245, 158, 11, 0.05)', border: '1px solid rgba(245, 158, 11, 0.2)', textAlign: 'center' }}>
+                    <h5 style={{ color: '#f59e0b', fontSize: '1rem', marginBottom: '0.5rem' }}>ระบบได้รับหลักฐานการโอนมัดจำของคุณแล้ว</h5>
+                    <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>ช่างสักกำลังตรวจสอบสลิปการโอนเงิน คิวสักของคุณจะได้รับการยืนยันหลังจากตรวจสอบยอดเสร็จสมบูรณ์</p>
+                  </div>
+                )}
+
+                {/* If booking is completed, show aftercare guidelines */}
+                {trackedBooking.status === 'completed' && (
+                  <div style={{ borderTop: '1px solid var(--border-color)', marginTop: '1.5rem', paddingTop: '1.5rem' }}>
+                    <h5 style={{ color: '#10b981', fontSize: '1.1rem', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      🛡️ คู่มือการดูแลแผลหลังสัก (Aftercare Guidelines)
+                    </h5>
+                    <div style={{ backgroundColor: 'rgba(16, 185, 129, 0.05)', border: '1px solid rgba(16, 185, 129, 0.2)', padding: '1.2rem', whiteSpace: 'pre-wrap', fontSize: '0.9rem', lineHeight: '1.6', color: 'var(--text-primary)' }}>
+                      {aftercareGuidelines}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -1228,15 +1074,15 @@ function App() {
         </div>
       )}
 
-
       {/* Artist Dashboard */}
       {activeTab === 'dashboard' && (
-        <div className="dashboard-grid">
+        <div className="artist-dashboard-theme">
+          <div className="dashboard-grid">
           {/* Sidebar */}
           <aside className="sidebar">
-            <div className="nav-logo" style={{ fontSize: '1.4rem', fontFamily: 'var(--font-heading)' }}>
-              <Flame size={24} style={{color: 'var(--accent-color)'}} />
-              157 <span>TATTOO</span>
+            <div className="nav-logo" style={{ fontSize: '1.4rem' }}>
+              <Flame size={24} style={{color: '#f59e0b'}} />
+              157 <span>DASH</span>
             </div>
             
             <div className="sidebar-menu">
@@ -1245,14 +1091,14 @@ function App() {
                 onClick={() => setDashSection('bookings')}
               >
                 <Calendar size={18} />
-                การนัดหมาย & ปฏิทิน
+                คิวจอง & ปฏิทิน
               </button>
               <button 
                 className={`sidebar-btn ${dashSection === 'crm' ? 'active' : ''}`}
                 onClick={() => setDashSection('crm')}
               >
                 <Users size={18} />
-                ลูกค้า (CRM)
+                ฐานข้อมูลลูกค้า (CRM)
               </button>
               <button 
                 className={`sidebar-btn ${dashSection === 'sessions' ? 'active' : ''}`}
@@ -1273,7 +1119,7 @@ function App() {
                 onClick={() => setDashSection('aftercare')}
               >
                 <Shield size={18} />
-                การดูแลหลังการสัก
+                คู่มือการดูแลหลังสัก
               </button>
             </div>
 
@@ -1284,7 +1130,7 @@ function App() {
                 className="sidebar-btn"
                 style={{ color: 'var(--text-primary)', width: '100%' }}
               >
-                {themeMode === 'light' ? <Moon size={18} /> : <Sun size={18} />}
+                {themeMode === 'light' ? <Moon size={18} /> : <Sun size={18} style={{ color: '#f59e0b' }} />}
                 {themeMode === 'light' ? 'โหมดกลางคืน' : 'โหมดกลางวัน'}
               </button>
               <button 
@@ -1304,720 +1150,590 @@ function App() {
               <div>
                 <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>แผงควบคุมหลักช่างสัก</span>
                 <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: '2rem', fontWeight: 800 }}>
-                  {dashSection === 'bookings' && 'การนัดหมาย & ปฏิทินงาน'}
-                  {dashSection === 'crm' && 'ทะเบียนประวัติลูกค้า (CRM)'}
-                  {dashSection === 'sessions' && 'ผลงาน & บันทึกความคืบหน้ารายรอบ'}
-                  {dashSection === 'payments' && 'การชำระเงิน & ตรวจสอบมัดจำ'}
-                  {dashSection === 'aftercare' && 'คู่มือแนะนำการดูแลหลังการสัก'}
+                  {dashSection === 'bookings' && 'ระบบจัดการคิวงานจอง'}
+                  {dashSection === 'crm' && 'ทะเบียนประวัติข้อมูลลูกค้า'}
+                  {dashSection === 'sessions' && 'บันทึกเซสชันรอยสัก & ความคืบหน้า'}
+                  {dashSection === 'payments' && 'จัดการการชำระเงิน & ตรวจสอบมัดจำ'}
+                  {dashSection === 'aftercare' && 'ตั้งค่าคู่มือการดูแลหลังสัก'}
                 </h2>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'rgba(0,0,0,0.03)', padding: '0.5rem 1rem', border: 'var(--border-width) solid var(--border-color)' }}>
-                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: isSupabaseConfigured ? '#10b981' : 'var(--text-muted)' }}></span>
+                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: isSupabaseConfigured ? '#10b981' : '#f59e0b' }}></span>
                 <span style={{ fontSize: '0.85rem' }}>
                   {isSupabaseConfigured ? 'Supabase Connected' : 'Local Storage Mode'}
                 </span>
               </div>
             </header>
 
-            {/* Bookings Queue Panel */}
+                                                                                    {/* Bookings Queue Panel - Bento Grid Layout */}
             {dashSection === 'bookings' && (
-              <div>
-                {/* 1. Calendar Grid View at the top */}
-                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '2rem', marginBottom: '3rem' }}>
-                  {/* Calendar Grid */}
-                  <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', padding: '2rem', boxShadow: 'var(--shadow-flat)' }}>
-                    {/* Calendar Header Nav */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-                      <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.3rem', fontWeight: 'bold' }}>
-                        📅 ตารางปฏิทินงานนัดหมาย: {new Date(currentYear, currentMonth).toLocaleDateString('th-TH', { month: 'long', year: 'numeric' })}
-                      </h3>
-                      <div style={{ display: 'flex', gap: '0.5rem' }}>
-                        <button 
-                          className="btn btn-outline" 
-                          style={{ padding: '0.3rem 0.7rem', fontSize: '0.8rem' }} 
-                          onClick={() => {
-                            if (currentMonth === 0) {
-                              setCurrentMonth(11);
-                              setCurrentYear(prev => prev - 1);
-                            } else {
-                              setCurrentMonth(prev => prev - 1);
-                            }
-                          }}
-                        >
-                          ◀
-                        </button>
-                        <button 
-                          className="btn btn-outline" 
-                          style={{ padding: '0.3rem 0.7rem', fontSize: '0.8rem' }} 
-                          onClick={() => {
-                            if (currentMonth === 11) {
-                              setCurrentMonth(0);
-                              setCurrentYear(prev => prev + 1);
-                            } else {
-                              setCurrentMonth(prev => prev + 1);
-                            }
-                          }}
-                        >
-                          ▶
-                        </button>
+              <div className="bento-grid-container">
+                {/* Stats Row */}
+                <div className="bento-stats-grid">
+                  <div className="bento-stat-card">
+                    <div>
+                      <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', fontWeight: 'bold' }}>รอประเมินราคา</span>
+                      <div className="bento-stat-num">
+                        {bookings.filter(b => b.status === 'pending' && (!b.total_price || b.total_price === 0)).length}
                       </div>
                     </div>
-
-                    {/* Calendar Matrix */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '0.25rem' }}>
-                      {/* Weekday Labels */}
-                      {['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'].map(day => (
-                        <div key={day} style={{ textAlign: 'center', fontWeight: 'bold', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.3rem', fontSize: '0.8rem' }}>{day}</div>
-                      ))}
-
-                      {/* Empty grids before the 1st of month */}
-                      {(() => {
-                        const firstDayIndex = new Date(currentYear, currentMonth, 1).getDay();
-                        const totalDays = new Date(currentYear, currentMonth + 1, 0).getDate();
-                        const cells = [];
-                        for (let i = 0; i < firstDayIndex; i++) {
-                          cells.push(<div key={`empty-${i}`} style={{ minHeight: '65px', backgroundColor: 'rgba(0,0,0,0.01)', border: '1px solid rgba(0,0,0,0.02)' }}></div>);
-                        }
-
-                        // Fill dates
-                        for (let date = 1; date <= totalDays; date++) {
-                          const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(date).padStart(2, '0')}`;
-                          const isBlocked = blockedDates.includes(dateStr);
-                          const dayBookings = bookings.filter(b => b.preferred_date === dateStr && b.status !== 'cancelled');
-
-                          cells.push(
-                            <div 
-                              key={`date-${date}`} 
-                              style={{ 
-                                minHeight: '65px', 
-                                border: '1px solid var(--border-color)', 
-                                backgroundColor: isBlocked ? 'var(--bg-darker)' : 'var(--bg-card)',
-                                padding: '0.3rem',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: '2px',
-                                overflow: 'hidden'
-                              }}
-                            >
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <span style={{ fontWeight: 'bold', fontSize: '0.8rem', color: isBlocked ? 'var(--text-secondary)' : 'inherit' }}>{date}</span>
-                                {isBlocked && <span style={{ fontSize: '0.55rem', backgroundColor: '#e11d48', color: '#fff', padding: '1px 3px', fontWeight: 'bold' }}>ปิด</span>}
-                              </div>
-                              
-                              {/* Day Bookings */}
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: '1px', overflowY: 'auto', maxHeight: '35px' }}>
-                                {dayBookings.map(b => (
-                                  <div 
-                                    key={b.id} 
-                                    style={{ 
-                                      fontSize: '0.6rem', 
-                                      backgroundColor: b.status === 'approved' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(245, 158, 11, 0.12)', 
-                                      borderLeft: `2px solid ${b.status === 'approved' ? '#10b981' : '#f59e0b'}`,
-                                      padding: '1px 2px', 
-                                      color: 'var(--text-primary)',
-                                      whiteSpace: 'nowrap',
-                                      overflow: 'hidden',
-                                      textOverflow: 'ellipsis'
-                                    }}
-                                    title={`${b.preferred_time} - ${b.customer_name}`}
-                                  >
-                                    <strong>{b.preferred_time}</strong> {b.customer_name}
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          );
-                        }
-                        return cells;
-                      })()}
-                    </div>
+                    <Clock3 size={24} style={{ color: '#f59e0b' }} />
                   </div>
-
-                  {/* Block Date Tool */}
-                  <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', padding: '1.5rem', boxShadow: 'var(--shadow-flat)', height: 'fit-content' }}>
-                    <h4 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.1rem', marginBottom: '0.5rem', color: 'var(--accent-color)' }}>🚫 ปิดรับคิวชั่วคราว (Block Date)</h4>
-                    <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '1rem', lineHeight: '1.4' }}>
-                      เลือกวันที่คุณไม่สะดวกรับงาน เพื่อระงับการจองวันนั้นในแบบฟอร์มหน้าบ้าน
-                    </p>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                      <input 
-                        type="date" 
-                        id="blockDateInput" 
-                        className="form-input" 
-                        style={{ padding: '0.4rem' }}
-                        min={(() => {
-                          const today = new Date();
-                          const yyyy = today.getFullYear();
-                          const mm = String(today.getMonth() + 1).padStart(2, '0');
-                          const dd = String(today.getDate()).padStart(2, '0');
-                          return `${yyyy}-${mm}-${dd}`;
+                  <div className="bento-stat-card">
+                    <div>
+                      <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', fontWeight: 'bold' }}>รอตรวจสลิป</span>
+                      <div className="bento-stat-num" style={{ color: '#3b82f6' }}>
+                        {bookings.filter(b => b.status === 'pending' && b.deposit_slip_url).length}
+                      </div>
+                    </div>
+                    <Layers size={24} style={{ color: '#3b82f6' }} />
+                  </div>
+                  <div className="bento-stat-card">
+                    <div>
+                      <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', fontWeight: 'bold' }}>คิวงานวันนี้</span>
+                      <div className="bento-stat-num" style={{ color: '#10b981' }}>
+                        {(() => {
+                          const todayStr = (() => {
+                            const today = new Date();
+                            const yyyy = today.getFullYear();
+                            const mm = String(today.getMonth() + 1).padStart(2, '0');
+                            const dd = String(today.getDate()).padStart(2, '0');
+                            return `${yyyy}-\ ${mm}-\ ${dd}`.replace(/\s/g, '');
+                          })();
+                          return bookings.filter(b => b.preferred_date === todayStr).length;
                         })()}
-                      />
-                      <button 
-                        className="btn btn-gold" 
-                        style={{ padding: '0.5rem', fontSize: '0.85rem' }}
-                        onClick={() => {
-                          const input = document.getElementById('blockDateInput') as HTMLInputElement;
-                          if (input && input.value) {
-                            toggleBlockDate(input.value);
-                            alert(`อัปเดตสถานะการปิดรับคิววันที่ ${input.value} เรียบร้อย`);
-                            input.value = '';
-                          } else {
-                            alert('กรุณาเลือกวันที่ต้องการปิดรับคิว');
-                          }
-                        }}
-                      >
-                        สลับสถานะ ปิด/เปิด รับคิว
-                      </button>
+                      </div>
                     </div>
+                    <CheckCircle2 size={24} style={{ color: '#10b981' }} />
+                  </div>
+                  <div className="bento-stat-card">
+                    <div>
+                      <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', fontWeight: 'bold' }}>ยอดมัดจำเดือนนี้</span>
+                      <div className="bento-stat-num" style={{ color: '#f59e0b' }}>
+                        {(() => {
+                          const today = new Date();
+                          const currentMonth = today.getMonth() + 1;
+                          const currentYear = today.getFullYear();
+                          const sum = bookings
+                            .filter(b => {
+                              if (!b.preferred_date || (b.status !== 'approved' && b.status !== 'completed')) return false;
+                              const parts = b.preferred_date.split('-');
+                              return parseInt(parts[0]) === currentYear && parseInt(parts[1]) === currentMonth;
+                            })
+                            .reduce((acc, curr) => acc + (curr.deposit_amount || 0), 0);
+                          return `฿${sum.toLocaleString()}`;
+                        })()}
+                      </div>
+                    </div>
+                    <Sparkles size={24} style={{ color: '#f59e0b' }} />
+                  </div>
+                </div>
 
-                    {blockedDates.length > 0 && (
-                      <div style={{ marginTop: '1.2rem', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
-                        <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.5rem' }}>วันที่ปิดรับคิว:</span>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-                          {blockedDates.map(d => (
-                            <span key={d} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', backgroundColor: 'var(--bg-darker)', border: '1px solid var(--border-color)', padding: '0.2rem 0.5rem', fontSize: '0.75rem', fontWeight: 'bold' }}>
-                              {d}
-                              <button 
-                                style={{ background: 'none', border: 'none', color: '#e11d48', cursor: 'pointer', marginLeft: '2px', fontWeight: 'bold' }}
-                                onClick={() => toggleBlockDate(d)}
-                              >
-                                ✕
-                              </button>
-                            </span>
-                          ))}
+                {/* Workspace Row (3 Columns) */}
+                <div className="bento-workspace-row">
+                  {/* Column 1: Pending Action Case */}
+                  {(() => {
+                    const activeBooking = selectedBentoBooking || bookings.find(b => b.status === 'pending' && (!b.total_price || b.total_price === 0));
+                    
+                    return (
+                      <div className="bento-card active-glow" style={{ borderColor: '#e11d48' }}>
+                        <div className="bento-card-title">
+                          <Flame size={16} style={{ color: '#e11d48' }} />
+                          รายการที่ต้องจัดการด่วน
                         </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <hr style={{ border: 'none', borderTop: '1px solid var(--border-color)', margin: '2.5rem 0', opacity: 0.2 }} />
-
-                {/* 2. Stats Row & Manage Bookings list */}
-                <div className="stats-row">
-                  <div className="stat-card">
-                    <div>
-                      <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>คิวที่รอดำเนินการ</span>
-                      <div className="stat-value">{bookings.filter(b => b.status === 'pending').length}</div>
-                    </div>
-                    <Clock3 size={32} style={{ color: '#f59e0b', opacity: 0.8 }} />
-                  </div>
-                  <div className="stat-card">
-                    <div>
-                      <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>คิวสักอนุมัติแล้ว</span>
-                      <div className="stat-value" style={{ color: '#10b981' }}>{bookings.filter(b => b.status === 'approved').length}</div>
-                    </div>
-                    <CheckCircle2 size={32} style={{ color: '#10b981', opacity: 0.8 }} />
-                  </div>
-                  <div className="stat-card">
-                    <div>
-                      <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>ผลงานชิ้นงานเสร็จสิ้น</span>
-                      <div className="stat-value" style={{ color: '#3b82f6' }}>{bookings.filter(b => b.status === 'completed').length}</div>
-                    </div>
-                    <Sparkles size={32} style={{ color: '#3b82f6', opacity: 0.8 }} />
-                  </div>
-                </div>
-
-                {/* Filters */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.2rem', borderBottom: '1px solid var(--border-color)' }}>
-                  <div className="filter-tabs" style={{ marginBottom: 0, borderBottom: 'none' }}>
-                    {['all', 'pending', 'approved', 'completed', 'cancelled'].map((status) => (
-                      <button
-                        key={status}
-                        onClick={() => setFilterStatus(status)}
-                        className={`filter-tab ${filterStatus === status ? 'active' : ''}`}
-                      >
-                        {status === 'all' && 'ทั้งหมด'}
-                        {status === 'pending' && 'รอตรวจสอบ'}
-                        {status === 'approved' && 'ยืนยันแล้ว'}
-                        {status === 'completed' && 'เสร็จสิ้น'}
-                        {status === 'cancelled' && 'ยกเลิกแล้ว'}
-                      </button>
-                    ))}
-                  </div>
-                  <button className="btn btn-outline" style={{ fontSize: '0.85rem', padding: '0.4rem 0.85rem', marginBottom: '0.5rem' }} onClick={loadAllBookings}>
-                    Refresh คิว
-                  </button>
-                </div>
-
-                {/* Data Table */}
-                <div className="table-container">
-                  <table className="admin-table">
-                    <thead>
-                      <tr>
-                        <th>รหัสจอง / วันที่</th>
-                        <th>ข้อมูลลูกค้า</th>
-                        <th>สไตล์รอยสัก & ขนาด</th>
-                        <th>สถานะคิว</th>
-                        <th>จัดการคิวสัก</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredBookingsByStatus.length === 0 ? (
-                        <tr>
-                          <td colSpan={5} style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-secondary)' }}>
-                            ไม่พบรายการคิวจองในระบบขณะนี้
-                          </td>
-                        </tr>
-                      ) : (
-                        filteredBookingsByStatus.map((b) => (
-                          <tr key={b.id} style={b.status === 'cancelled' ? { opacity: 0.5, backgroundColor: 'rgba(0,0,0,0.02)' } : undefined}>
-                            <td>
-                              <div style={{ fontFamily: 'monospace', fontWeight: 'bold', color: 'var(--accent-color)' }}>{b.id}</div>
-                              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                                จองในวันที่: {b.preferred_date} เวลา {b.preferred_time} น.
-                              </div>
-                            </td>
-                            <td>
-                              <div style={{ fontWeight: '500' }}>{b.customer_name}</div>
-                              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '2px' }}>
-                                <span>📞 {b.customer_phone}</span>
-                                <span>📧 {b.customer_email}</span>
-                                {b.medical_conditions && (
-                                  <span style={{ color: '#e11d48', fontWeight: 'bold' }}>⚠️ แพ้/โรค: {b.medical_conditions}</span>
-                                )}
-                              </div>
-                            </td>
-                            <td>
-                              <div style={{ fontWeight: '500' }}>{b.tattoo_style}</div>
-                              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                                ตำแหน่ง: {b.placement} / ขนาดประมาณ {b.size_cm} ซม.
-                              </div>
-                              {b.image_url && (
-                                <div style={{ marginTop: '0.5rem' }}>
-                                  <a href={b.image_url} target="_blank" rel="noopener noreferrer">
-                                    <img src={b.image_url} alt="Ref Sketch" style={{ maxWidth: '80px', maxHeight: '80px', display: 'block', border: '1px solid var(--border-color)', cursor: 'zoom-in' }} title="คลิกเพื่อดูภาพขนาดเต็ม" />
-                                  </a>
+                        {activeBooking ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}>
+                            <div style={{ fontSize: '0.85rem', lineHeight: '1.6', color: 'var(--text-primary)' }}>
+                              <div><strong>รหัสใบจอง:</strong> #{activeBooking.id}</div>
+                              <div><strong>ลูกค้า:</strong> {activeBooking.customer_name}</div>
+                              <div><strong>ตำแหน่งสัก:</strong> {activeBooking.placement} ({activeBooking.size_cm}x{activeBooking.size_cm} ซม.)</div>
+                              <div><strong>วันที่จอง:</strong> {formatThaiDate(activeBooking.preferred_date)}</div>
+                            </div>
+                            
+                            {/* Thumbnails Row */}
+                            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
+                              {activeBooking.reference_image_url ? (
+                                <div style={{ flex: 1, textAlign: 'center' }}>
+                                  <img 
+                                    src={activeBooking.reference_image_url} 
+                                    alt="Ref 1" 
+                                    style={{ width: '100%', height: '80px', objectFit: 'cover', border: '1px solid var(--border-color)', cursor: 'pointer' }}
+                                    onClick={() => setZoomedImage(activeBooking.reference_image_url || null)}
+                                  />
+                                  <span style={{ fontSize: '0.6rem', color: 'var(--text-secondary)' }}>ภาพอ้างอิง 1</span>
                                 </div>
-                              )}
-                            </td>
-                            <td>{getStatusBadge(b.status)}</td>
-                            <td>
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                                {b.status === 'pending' && (
-                                  assessingBookingId === b.id ? (
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', padding: '0.5rem', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-darker)', minWidth: '160px' }}>
-                                      <div style={{ fontSize: '0.75rem', fontWeight: 'bold' }}>ประเมินราคา & มัดจำ</div>
-                                      <input 
-                                        type="number" 
-                                        placeholder="ราคาสักเต็ม (บาท)" 
-                                        className="form-input" 
-                                        style={{ padding: '0.2rem', fontSize: '0.8rem' }}
-                                        value={inputTotalPrice === 0 ? '' : inputTotalPrice}
-                                        onChange={e => setInputTotalPrice(parseInt(e.target.value) || 0)}
-                                      />
-                                      <input 
-                                        type="number" 
-                                        placeholder="ยอดมัดจำ (บาท)" 
-                                        className="form-input" 
-                                        style={{ padding: '0.2rem', fontSize: '0.8rem' }}
-                                        value={inputDepositAmount === 0 ? '' : inputDepositAmount}
-                                        onChange={e => setInputDepositAmount(parseInt(e.target.value) || 0)}
-                                      />
-                                      <div style={{ display: 'flex', gap: '4px', marginTop: '4px' }}>
-                                        <button 
-                                          className="btn btn-gold" 
-                                          style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem', flex: 1 }}
-                                          onClick={async () => {
-                                            if (inputTotalPrice <= 0 || inputDepositAmount <= 0) {
-                                              alert('กรุณากรอกราคาและเงินมัดจำให้ถูกต้อง');
-                                              return;
-                                            }
-                                            if (inputDepositAmount > inputTotalPrice) {
-                                              alert('เงินมัดจำห้ามมากกว่าราคาสักเต็ม');
-                                              return;
-                                            }
-                                            const updated = await bookingService.updateBooking(b.id, {
-                                              status: 'pending',
-                                              total_price: inputTotalPrice,
-                                              deposit_amount: inputDepositAmount
-                                            });
-                                            if (updated) {
-                                              setBookings(prev => prev.map(item => item.id === b.id ? updated : item));
-                                              setAssessingBookingId(null);
-                                              alert('ส่งยอดประเมินราคาและมัดจำไปยังหน้าเช็คสถานะของลูกค้าเรียบร้อยแล้ว! (รอการโอนสลิปมัดจำจากลูกค้า)');
-                                            }
-                                          }}
-                                        >
-                                          ยืนยัน
-                                        </button>
-                                        <button 
-                                          className="btn btn-outline" 
-                                          style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem' }}
-                                          onClick={() => setAssessingBookingId(null)}
-                                        >
-                                          ✕
-                                        </button>
-                                      </div>
-                                    </div>
-                                  ) : (
-                                    <button 
-                                      className="btn btn-gold" 
-                                      style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}
-                                      onClick={() => {
-                                        setAssessingBookingId(b.id);
-                                        setInputTotalPrice(0);
-                                        setInputDepositAmount(0);
-                                      }}
-                                    >
-                                      ประเมินราคา & อนุมัติ
-                                    </button>
-                                  )
-                                )}
-                                {b.status === 'approved' && (
-                                  <button 
-                                    className="btn btn-outline" 
-                                    style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem', color: '#3b82f6', borderColor: 'rgba(59, 130, 246, 0.2)' }}
-                                    onClick={() => updateStatus(b.id, 'completed')}
-                                    title="บันทึกว่าสักเสร็จสิ้น"
-                                  >
-                                    เสร็จสิ้น
-                                  </button>
-                                )}
-                                <button 
-                                  className="btn btn-outline" 
-                                  style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem', color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.2)', width: 'fit-content' }}
-                                  onClick={() => deleteBooking(b.id)}
-                                  title="ลบคิวนี้ออกจากระบบถาวร"
-                                >
-                                  ลบ
-                                </button>
-                              </div>
-                              
-                              {b.artist_notes && (
-                                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
-                                  <span>โน้ต: {b.artist_notes}</span>
+                              ) : null}
+                              {activeBooking.placement_photo_url ? (
+                                <div style={{ flex: 1, textAlign: 'center' }}>
+                                  <img 
+                                    src={activeBooking.placement_photo_url} 
+                                    alt="Ref 2" 
+                                    style={{ width: '100%', height: '80px', objectFit: 'cover', border: '1px solid var(--border-color)', cursor: 'pointer' }}
+                                    onClick={() => setZoomedImage(activeBooking.placement_photo_url || null)}
+                                  />
+                                  <span style={{ fontSize: '0.6rem', color: 'var(--text-secondary)' }}>ภาพตำแหน่งสรีระ</span>
                                 </div>
-                              )}
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
-
-            {/* Tattoo Session Tracker Panel */}
-            {dashSection === 'sessions' && (
-              <div style={{ display: 'grid', gridTemplateColumns: selectedBookingForSession ? '1fr 1fr' : '1fr', gap: '2.5rem' }}>
-                {/* List of active bookings */}
-                <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', padding: '2rem', boxShadow: 'var(--shadow-flat)' }}>
-                  <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.3rem', marginBottom: '1.2rem', color: 'var(--accent-color)', borderBottom: 'var(--border-width) solid var(--border-color)', paddingBottom: '0.5rem' }}>
-                    เลือกลูกค้าเพื่อบันทึกรอบสัก
-                  </h3>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                    {bookings.filter(b => b.status === 'approved' || b.status === 'completed').length === 0 ? (
-                      <p style={{ color: 'var(--text-secondary)', textAlign: 'center', padding: '2rem' }}>ไม่มีรายการคิวงานที่ยืนยันแล้วในระบบขณะนี้</p>
-                    ) : (
-                      bookings.filter(b => b.status === 'approved' || b.status === 'completed').map(b => (
-                        <div 
-                          key={b.id} 
-                          onClick={() => {
-                            setSelectedBookingForSession(b);
-                            setSessionNotes('');
-                            setSessionPhoto('');
-                          }}
-                          style={{ 
-                            padding: '1rem', 
-                            border: 'var(--border-width) solid var(--border-color)', 
-                            backgroundColor: selectedBookingForSession?.id === b.id ? 'var(--bg-darker)' : 'var(--bg-card)', 
-                            cursor: 'pointer',
-                            transition: 'all 0.2s ease',
-                            borderLeft: selectedBookingForSession?.id === b.id ? '6px solid var(--accent-color)' : 'var(--border-width) solid var(--border-color)'
-                          }}
-                        >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
-                            <strong>{b.customer_name}</strong>
-                            <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontFamily: 'monospace' }}>{b.id}</span>
+                              ) : null}
+                            </div>
                           </div>
-                          <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                            สไตล์: {b.tattoo_style} ({b.placement} / {b.size_cm} ซม.)
-                          </div>
-                          <div style={{ fontSize: '0.8rem', color: 'var(--accent-color)', marginTop: '4px' }}>
-                            รอบความคืบหน้าสะสม: {b.sessions?.length || 0} รอบ
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-
-                {/* Details and Add progress form */}
-                {selectedBookingForSession && (
-                  <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', padding: '2rem', boxShadow: 'var(--shadow-flat)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: 'var(--border-width) solid var(--border-color)', paddingBottom: '0.85rem', marginBottom: '1.5rem' }}>
-                      <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.3rem' }}>
-                        บันทึกความคืบหน้าคิว: {selectedBookingForSession.customer_name}
-                      </h3>
-                      <button 
-                        style={{ background: 'none', border: 'none', color: '#e11d48', cursor: 'pointer', fontWeight: 'bold' }}
-                        onClick={() => setSelectedBookingForSession(null)}
-                      >
-                        ปิดหน้าต่าง ✕
-                      </button>
-                    </div>
-
-                    {/* Add Session Progress Form */}
-                    <div style={{ backgroundColor: 'var(--bg-darker)', border: 'var(--border-width) solid var(--border-color)', padding: '1.2rem', marginBottom: '2rem' }}>
-                      <h4 style={{ fontSize: '1rem', marginBottom: '1rem', color: 'var(--accent-color)' }}>➕ เพิ่มบันทึกรอบการสักใหม่</h4>
-                      <div className="form-group">
-                        <label className="form-label">รอบที่: { (selectedBookingForSession.sessions?.length || 0) + 1 }</label>
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label">รายละเอียดความคืบหน้ารอบนี้</label>
-                        <input 
-                          type="text" 
-                          className="form-input" 
-                          placeholder="ตัวอย่าง: รอบที่ 1 - ลงเส้นและลงสีพื้นดำเสร็จ"
-                          value={sessionNotes}
-                          onChange={e => setSessionNotes(e.target.value)}
-                        />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label">ภาพถ่ายงานสักจบรอบล่าสุด (ขนาดไม่เกิน 10MB)</label>
-                        <input 
-                          type="file" 
-                          accept="image/*" 
-                          className="form-input" 
-                          style={{ padding: '0.4rem' }}
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (file) {
-                              if (file.size > 10 * 1024 * 1024) {
-                                alert('กรุณาเลือกไฟล์ภาพที่มีขนาดไม่เกิน 10MB');
-                                return;
-                              }
-                              try {
-                                const compressedBase64 = await compressImage(file, 1000, 1000, 0.7);
-                                setSessionPhoto(compressedBase64);
-                              } catch (err) {
-                                alert('เกิดข้อผิดพลาดในการโหลดรูปภาพ');
-                              }
-                            }
-                          }}
-                        />
-                        {sessionPhoto && (
-                          <div style={{ marginTop: '0.75rem' }}>
-                            <img src={sessionPhoto} alt="Session Preview" style={{ maxWidth: '100px', maxHeight: '100px', display: 'block', border: '1px solid var(--border-color)' }} />
+                        ) : (
+                          <div style={{ color: 'var(--text-secondary)', textAlign: 'center', margin: 'auto', fontSize: '0.85rem' }}>
+                            ไม่มีงานค้างประเมินราคา
                           </div>
                         )}
                       </div>
+                    );
+                  })()}
+
+                  {/* Column 2: Action Panel */}
+                  {(() => {
+                    const activeBooking = selectedBentoBooking || bookings.find(b => b.status === 'pending' && (!b.total_price || b.total_price === 0));
+                    
+                    return (
+                      <div className="bento-card">
+                        <div className="bento-card-title">
+                          <Sparkles size={16} style={{ color: 'var(--accent-color)' }} />
+                          ประเมินส่งยอดมัดจำ
+                        </div>
+                        {activeBooking ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}>
+                            <div>
+                              <div className="bento-input-group">
+                                <label className="bento-input-label">ราคาประเมินรวม (บาท)</label>
+                                <input 
+                                  type="number" 
+                                  className="bento-input" 
+                                  placeholder="ราคาประเมิน ฿" 
+                                  value={inputTotalPrice || ''}
+                                  onChange={e => setInputTotalPrice(parseInt(e.target.value) || 0)}
+                                />
+                              </div>
+                              <div className="bento-input-group">
+                                <label className="bento-input-label">มัดจำที่ต้องชำระ (บาท)</label>
+                                <input 
+                                  type="number" 
+                                  className="bento-input" 
+                                  placeholder="มัดจำ ฿" 
+                                  value={inputDepositAmount}
+                                  onChange={e => setInputDepositAmount(parseInt(e.target.value) || 0)}
+                                />
+                              </div>
+                              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.5rem', lineHeight: '1.4' }}>
+                                <strong>บันทึก/โรคประจำตัว:</strong> {activeBooking.medical_conditions ? `⚠️ ${activeBooking.medical_conditions}` : 'ไม่มีประวัติ'}
+                              </div>
+                            </div>
+
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '1rem' }}>
+                              <button 
+                                className="btn btn-gold" 
+                                style={{ width: '100%', fontSize: '0.8rem', padding: '0.5rem' }}
+                                onClick={async () => {
+                                  if (!inputTotalPrice || !inputDepositAmount) {
+                                    alert('กรุณากรอกราคาและเงินมัดจำก่อนทำการบันทึก');
+                                    return;
+                                  }
+                                  try {
+                                    const updated = await bookingService.assessPrice(activeBooking.id, inputTotalPrice, inputDepositAmount);
+                                    if (updated) {
+                                      setBookings(prev => prev.map(item => item.id === activeBooking.id ? updated : item));
+                                      setSelectedBentoBooking(null);
+                                      setInputTotalPrice(0);
+                                      setInputDepositAmount(1000);
+                                      alert('ส่งยอดประเมินราคาคิวสักเรียบร้อยแล้ว คิวจะเปลี่ยนสถานะเป็นรอชำระมัดจำ');
+                                    }
+                                  } catch (err) {
+                                    alert('เกิดข้อผิดพลาด');
+                                  }
+                                }}
+                              >
+                                ส่งยอดมัดจำชำระเงิน
+                              </button>
+                              <button 
+                                className="btn btn-outline" 
+                                style={{ width: '100%', fontSize: '0.8rem', padding: '0.5rem', color: '#e11d48', borderColor: 'rgba(225,29,72,0.2)' }}
+                                onClick={() => updateStatus(activeBooking.id, 'cancelled')}
+                              >
+                                ปฏิเสธคิวจอง
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div style={{ color: 'var(--text-secondary)', textAlign: 'center', margin: 'auto', fontSize: '0.85rem' }}>
+                            กรุณาเลือกคิวงานเพื่อส่งยอด
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {/* Column 3: Calendar View */}
+                  <div className="bento-card">
+                    <div className="bento-card-title">
+                      <Calendar size={16} />
+                      มุมมองปฏิทิน
+                    </div>
+                    
+                    {/* Monthly Navigator */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', fontSize: '0.8rem' }}>
                       <button 
-                        className="btn btn-gold" 
-                        style={{ width: '100%' }}
-                        onClick={async () => {
-                          if (!sessionNotes.trim()) {
-                            alert('กรุณากรอกข้อมูลบันทึกความคืบหน้า');
-                            return;
-                          }
-                          const newSession = {
-                            session_number: (selectedBookingForSession.sessions?.length || 0) + 1,
-                            notes: sessionNotes,
-                            photo_url: sessionPhoto || undefined,
-                            date: new Date().toLocaleDateString('th-TH')
-                          };
-                          const updatedSessions = [...(selectedBookingForSession.sessions || []), newSession];
-                          const updated = await bookingService.updateBooking(selectedBookingForSession.id, {
-                            sessions: updatedSessions
-                          });
-                          if (updated) {
-                            setBookings(prev => prev.map(b => b.id === selectedBookingForSession.id ? updated : b));
-                            setSelectedBookingForSession(updated);
-                            setSessionNotes('');
-                            setSessionPhoto('');
-                            alert('บันทึกรอบการสักเสร็จเรียบร้อย!');
-                          }
-                        }}
+                        type="button"
+                        style={{ background: 'none', border: 'none', color: 'var(--text-primary)', cursor: 'pointer' }}
+                        onClick={() => setCalendarDate(new Date(calendarDate.getFullYear(), calendarDate.getMonth() - 1, 1))}
                       >
-                        บันทึกความคืบหน้ารอบนี้
+                        ◀
+                      </button>
+                      <span style={{ fontWeight: 'bold', color: 'var(--accent-color)' }}>
+                        {(() => {
+                          const monthStr = calendarDate.toLocaleDateString('th-TH', { month: 'long' });
+                          const yearBE = calendarDate.getFullYear() + 543;
+                          return `${monthStr} พ.ศ. ${yearBE}`;
+                        })()}
+                      </span>
+                      <button 
+                        type="button"
+                        style={{ background: 'none', border: 'none', color: 'var(--text-primary)', cursor: 'pointer' }}
+                        onClick={() => setCalendarDate(new Date(calendarDate.getFullYear(), calendarDate.getMonth() + 1, 1))}
+                      >
+                        ▶
                       </button>
                     </div>
 
-                    {/* Timeline of existing sessions */}
-                    <div>
-                      <h4 style={{ fontSize: '1rem', marginBottom: '1rem', color: 'var(--text-primary)' }}>🕒 ประวัติรอบสักที่ผ่านมา</h4>
-                      {(!selectedBookingForSession.sessions || selectedBookingForSession.sessions.length === 0) ? (
-                        <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>ยังไม่มีการบันทึกประวัติรายรอบสำหรับคิวนี้</p>
-                      ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                          {selectedBookingForSession.sessions.map((s, idx) => (
-                            <div key={idx} style={{ borderLeft: '3px solid var(--accent-color)', paddingLeft: '1rem', position: 'relative' }}>
-                              <div style={{ fontWeight: 'bold', fontSize: '0.9rem', marginBottom: '2px' }}>
-                                รอบที่ {s.session_number} ({s.date})
-                              </div>
-                              <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>{s.notes}</p>
-                              {s.photo_url && (
-                                <a href={s.photo_url} target="_blank" rel="noopener noreferrer">
-                                  <img src={s.photo_url} alt={`Session ${s.session_number}`} style={{ maxWidth: '120px', maxHeight: '120px', display: 'block', border: '1px solid var(--border-color)', cursor: 'zoom-in' }} />
-                                </a>
-                              )}
+                    {/* Small Calendar Grid */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '2px', textAlign: 'center', fontSize: '0.7rem', fontWeight: 'bold', color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>
+                      {['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map(d => <div key={d}>{d}</div>)}
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '2px', fontSize: '0.7rem' }}>
+                      {(() => {
+                        const year = calendarDate.getFullYear();
+                        const month = calendarDate.getMonth();
+                        const firstDay = new Date(year, month, 1).getDay();
+                        const totalDays = new Date(year, month + 1, 0).getDate();
+                        const gridCells = [];
+                        
+                        for (let i = 0; i < firstDay; i++) {
+                          gridCells.push(<div key={`empty-bento-${i}`} />);
+                        }
+                        
+                        for (let day = 1; day <= totalDays; day++) {
+                          const dateString = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                          const isSelected = selectedCalendarDateString === dateString;
+                          const hasBookings = bookings.some(b => b.preferred_date === dateString);
+                          const isBlocked = blockedDates.includes(dateString);
+                          
+                          gridCells.push(
+                            <div 
+                              key={`day-bento-${day}`}
+                              onClick={() => setSelectedCalendarDateString(dateString)}
+                              style={{
+                                padding: '4px 2px',
+                                textAlign: 'center',
+                                cursor: 'pointer',
+                                border: isSelected ? '1px solid var(--accent-color)' : 'none',
+                                backgroundColor: isSelected ? 'rgba(255,255,255,0.05)' : isBlocked ? 'rgba(225,29,72,0.1)' : 'transparent',
+                                color: isBlocked ? '#e11d48' : isSelected ? 'var(--accent-color)' : 'var(--text-primary)',
+                                position: 'relative'
+                              }}
+                            >
+                              {day}
+                              {hasBookings && !isBlocked ? (
+                                <span style={{ position: 'absolute', bottom: '1px', left: '50%', transform: 'translateX(-50%)', width: '3px', height: '3px', borderRadius: '50%', backgroundColor: '#f59e0b' }} />
+                              ) : null}
                             </div>
-                          ))}
+                          );
+                        }
+                        return gridCells;
+                      })()}
+                    </div>
+
+                    {/* Schedule detail for selected date */}
+                    <div style={{ borderTop: '1px solid var(--border-color)', marginTop: '0.75rem', paddingTop: '0.5rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                        <span style={{ fontSize: '0.8rem', fontWeight: 'bold' }}>
+                          {(() => {
+                            const d = new Date(selectedCalendarDateString);
+                            if (isNaN(d.getTime())) return selectedCalendarDateString;
+                            const day = d.getDate();
+                            const month = d.toLocaleDateString('th-TH', { month: 'short' });
+                            const year = d.getFullYear() + 543;
+                            return `${day} ${month} ${year}`;
+                          })()}
+                        </span>
+                        
+                        {/* Block date toggle */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                          <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)' }}>บล็อกวันนี้</span>
+                          <input 
+                            type="checkbox" 
+                            checked={blockedDates.includes(selectedCalendarDateString)}
+                            onChange={(e) => {
+                              const isChecked = e.target.checked;
+                              let newBlocked = [...blockedDates];
+                              if (isChecked) {
+                                newBlocked.push(selectedCalendarDateString);
+                              } else {
+                                newBlocked = newBlocked.filter(d => d !== selectedCalendarDateString);
+                              }
+                              setBlockedDates(newBlocked);
+                              localStorage.setItem('157_blocked_dates', JSON.stringify(newBlocked));
+                            }}
+                            style={{ width: '12px', height: '12px', cursor: 'pointer' }}
+                          />
                         </div>
-                      )}
+                      </div>
+
+                      {/* Daily Bookings List */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', maxHeight: '75px', overflowY: 'auto', fontSize: '0.7rem' }}>
+                        {(() => {
+                          const daily = bookings.filter(b => b.preferred_date === selectedCalendarDateString);
+                          if (daily.length === 0) {
+                            return <div style={{ color: 'var(--text-secondary)', fontStyle: 'italic' }}>ไม่มีคิวจองในวันนี้</div>;
+                          }
+                          return daily.map(b => (
+                            <div 
+                              key={b.id} 
+                              onClick={() => { setSelectedBentoBooking(b); setSelectedQueueBooking(b); }}
+                              style={{ 
+                                padding: '2px 4px', 
+                                backgroundColor: 'rgba(255,255,255,0.03)', 
+                                cursor: 'pointer', 
+                                borderLeft: `2.5px solid ${b.status === 'approved' ? '#10b981' : b.status === 'completed' ? '#3b82f6' : '#f59e0b'}`,
+                                display: 'flex',
+                                justifyContent: 'space-between'
+                              }}
+                            >
+                              <span>{b.preferred_time} - {b.customer_name}</span>
+                              <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)' }}>({b.placement})</span>
+                            </div>
+                          ));
+                        })()}
+                      </div>
                     </div>
                   </div>
-                )}
-              </div>
-            )}
+                </div>
 
-            {/* Payment & Deposit Verification Panel */}
-            {dashSection === 'payments' && (
-              <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', padding: '2rem', boxShadow: 'var(--shadow-flat)' }}>
-                <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.3rem', marginBottom: '1.5rem', color: 'var(--accent-color)', borderBottom: 'var(--border-width) solid var(--border-color)', paddingBottom: '0.5rem' }}>
-                  ตรวจสอบข้อมูลการโอนมัดจำและการชำระเงิน
-                </h3>
-                
-                <div className="table-container">
-                  <table className="admin-table">
-                    <thead>
-                      <tr>
-                        <th>รหัสจอง / ลูกค้า</th>
-                        <th>สลิปโอนมัดจำ</th>
-                        <th>ยอดมัดจำ</th>
-                        <th>ราคาสักเต็ม</th>
-                        <th>ยอดค้างชำระหน้าร้าน</th>
-                        <th>สถานะการโอน</th>
-                        <th>ดำเนินการ</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {bookings.length === 0 ? (
-                        <tr>
-                          <td colSpan={7} style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-secondary)' }}>
-                            ไม่พบรายการคิวในระบบ
-                          </td>
-                        </tr>
-                      ) : (
-                        bookings.map((b) => {
-                          const depositAmt = b.deposit_amount || 0;
-                          const totalPrice = b.total_price || 0;
-                          const remainingPrice = Math.max(0, totalPrice - depositAmt);
-                          const isVerified = b.is_deposit_verified || false;
+                {/* Bottom Row: Bookings Queue & Management & Artist Private Notes */}
+                <div className="bento-bottom-row">
+                  {/* Left Column: Bookings Queue */}
+                  <div className="bento-card" style={{ padding: '1rem' }}>
+                    <div className="bento-card-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <Layers size={16} />
+                        คิวงานและการจัดการ
+                      </div>
+                      
+                      {/* Filter Badges inline style */}
+                      <div style={{ display: 'flex', gap: '0.25rem' }}>
+                        {['all', 'pending', 'approved', 'completed'].map(status => (
+                          <button
+                            key={status}
+                            type="button"
+                            onClick={() => setFilterStatus(status)}
+                            style={{
+                              padding: '2px 6px',
+                              fontSize: '0.65rem',
+                              fontFamily: 'Space Grotesk',
+                              backgroundColor: filterStatus === status ? 'var(--accent-color)' : 'transparent',
+                              color: filterStatus === status ? (themeMode === 'light' ? '#fff' : '#000') : 'var(--text-secondary)',
+                              border: '1px solid var(--border-color)',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {status === 'all' && 'ทั้งหมด'}
+                            {status === 'pending' && 'รอประเมิน'}
+                            {status === 'approved' && 'ยืนยันแล้ว'}
+                            {status === 'completed' && 'เสร็จสิ้น'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
 
-                          return (
-                            <tr key={b.id} style={b.status === 'cancelled' ? { opacity: 0.5 } : undefined}>
-                              <td>
-                                <div style={{ fontWeight: 'bold' }}>{b.customer_name}</div>
-                                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontFamily: 'monospace' }}>{b.id}</div>
-                              </td>
-                              <td>
-                                {b.deposit_slip_url ? (
-                                  <a href={b.deposit_slip_url} target="_blank" rel="noopener noreferrer">
-                                    <img 
-                                      src={b.deposit_slip_url} 
-                                      alt="Transfer Slip" 
-                                      style={{ maxWidth: '60px', maxHeight: '60px', border: '1px solid var(--border-color)', cursor: 'zoom-in', display: 'block' }} 
-                                      title="คลิกเพื่อดูสลิปขนาดเต็ม"
-                                    />
-                                  </a>
-                                ) : (
-                                  <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>ไม่ได้แนบสลิป</span>
-                                )}
-                              </td>
-                              <td>
-                                {editingPriceId === b.id ? (
-                                  <input 
-                                    type="number" 
-                                    className="form-input" 
-                                    style={{ width: '80px', padding: '0.2rem' }} 
-                                    value={editingDepositValue}
-                                    onChange={e => setEditingDepositValue(parseInt(e.target.value) || 0)}
-                                  />
-                                ) : (
-                                  <span>{depositAmt.toLocaleString()} บาท</span>
-                                )}
-                              </td>
-                              <td>
-                                {editingPriceId === b.id ? (
-                                  <input 
-                                    type="number" 
-                                    className="form-input" 
-                                    style={{ width: '100px', padding: '0.2rem' }} 
-                                    value={editingPriceValue}
-                                    onChange={e => setEditingPriceValue(parseInt(e.target.value) || 0)}
-                                  />
-                                ) : (
-                                  <span>{totalPrice.toLocaleString()} บาท</span>
-                                )}
-                              </td>
-                              <td style={{ fontWeight: 'bold', color: remainingPrice > 0 ? '#f59e0b' : 'inherit' }}>
-                                {remainingPrice.toLocaleString()} บาท
-                              </td>
-                              <td>
-                                {isVerified ? (
-                                  <span style={{ color: '#10b981', fontWeight: 'bold', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                    <CheckCircle2 size={16} /> ตรวจสอบแล้ว
-                                  </span>
-                                ) : (
-                                  <span style={{ color: '#f59e0b', fontWeight: 'bold', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                    <Clock size={16} /> รอการยืนยัน
-                                  </span>
-                                )}
-                              </td>
-                              <td>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                  {editingPriceId === b.id ? (
-                                    <button 
-                                      className="btn btn-gold" 
-                                      style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem' }}
-                                      onClick={async () => {
-                                        const updated = await bookingService.updateBooking(b.id, {
-                                          total_price: editingPriceValue,
-                                          deposit_amount: editingDepositValue
-                                        });
-                                        if (updated) {
-                                          setBookings(prev => prev.map(item => item.id === b.id ? updated : item));
-                                          setEditingPriceId(null);
-                                        }
-                                      }}
-                                    >
-                                      บันทึก
-                                    </button>
-                                  ) : (
-                                    <button 
-                                      className="btn btn-outline" 
-                                      style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem' }}
-                                      onClick={() => {
-                                        setEditingPriceId(b.id);
-                                        setEditingPriceValue(totalPrice);
-                                        setEditingDepositValue(depositAmt);
-                                      }}
-                                    >
-                                      แก้ไขราคา
-                                    </button>
-                                  )}
-                                  
-                                  {!isVerified && b.status !== 'cancelled' && (
-                                    <button 
-                                      className="btn btn-gold" 
-                                      style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem', backgroundColor: '#10b981', borderColor: '#10b981', color: '#fff' }}
-                                      onClick={async () => {
-                                        const updated = await bookingService.updateBooking(b.id, {
-                                          is_deposit_verified: true,
-                                          status: 'approved'
-                                        });
-                                        if (updated) {
-                                          setBookings(prev => prev.map(item => item.id === b.id ? updated : item));
-                                          alert('ยืนยันมัดจำคิวนี้สำเร็จ! สถานะเปลี่ยนเป็น ยืนยันคิวแล้ว');
-                                        }
-                                      }}
-                                    >
-                                      ยืนยันยอดเงิน
-                                    </button>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
+                    {/* Compact Table */}
+                    <div style={{ maxHeight: '200px', overflowY: 'auto', border: '1px solid var(--border-color)' }}>
+                      <table className="admin-table" style={{ fontSize: '0.75rem' }}>
+                        <thead>
+                          <tr>
+                            <th style={{ padding: '0.4rem' }}>รหัสคิว</th>
+                            <th style={{ padding: '0.4rem' }}>ชื่อลูกค้า</th>
+                            <th style={{ padding: '0.4rem' }}>ตำแหน่ง</th>
+                            <th style={{ padding: '0.4rem' }}>วันที่นัดหมาย</th>
+                            <th style={{ padding: '0.4rem' }}>สถานะ</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {bookings
+                            .filter(b => filterStatus === 'all' || b.status === filterStatus)
+                            .map(b => (
+                              <tr 
+                                key={b.id} 
+                                onClick={() => { setSelectedQueueBooking(selectedQueueBooking?.id === b.id ? null : b); setSelectedBentoBooking(b); }}
+                                style={{ 
+                                  cursor: 'pointer',
+                                  backgroundColor: selectedQueueBooking?.id === b.id ? 'rgba(255,255,255,0.05)' : 'transparent'
+                                }}
+                              >
+                                <td style={{ padding: '0.4rem', fontFamily: 'monospace' }}>#{b.id}</td>
+                                <td style={{ padding: '0.4rem', fontWeight: 'bold' }}>{b.customer_name}</td>
+                                <td style={{ padding: '0.4rem' }}>{b.placement}</td>
+                                <td style={{ padding: '0.4rem' }}>{formatThaiDate(b.preferred_date)}</td>
+                                <td style={{ padding: '0.4rem' }}>{getStatusBadge(b.status)}</td>
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Row Drawer Modal Detail */}
+                    {selectedQueueBooking && (
+                      <div className="bento-row-drawer" style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: '1rem', marginTop: '1rem', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-darker)' }}>
+                        {/* Bookings Modal Detail Column */}
+                        <div>
+                          <div style={{ borderBottom: '1px solid var(--border-color)', fontWeight: 'bold', fontSize: '0.75rem', marginBottom: '0.4rem', paddingBottom: '0.2rem' }}>
+                            รายละเอียดการจองคิว
+                          </div>
+                          <div style={{ fontSize: '0.7rem', lineHeight: '1.5' }}>
+                            <strong>ข้อมูลติดต่อลูกค้า:</strong><br />
+                            📞 {selectedQueueBooking.customer_phone}<br />
+                            📧 {selectedQueueBooking.customer_email}<br />
+                            <strong>รายละเอียดลายสัก:</strong><br />
+                            {selectedQueueBooking.tattoo_style} / {selectedQueueBooking.size_cm} ซม.<br />
+                            <strong>ราคาประเมิน:</strong> {selectedQueueBooking.total_price ? `฿${selectedQueueBooking.total_price}` : 'ยังไม่ประเมิน'}
+                          </div>
+                        </div>
+
+                        {/* Slip Image Column */}
+                        <div>
+                          <div style={{ borderBottom: '1px solid var(--border-color)', fontWeight: 'bold', fontSize: '0.75rem', marginBottom: '0.4rem', paddingBottom: '0.2rem' }}>
+                            หลักฐานการชำระเงิน
+                          </div>
+                          {selectedQueueBooking.deposit_slip_url ? (
+                            <img 
+                              src={selectedQueueBooking.deposit_slip_url} 
+                              alt="slip" 
+                              style={{ width: '100%', height: '80px', objectFit: 'contain', border: '1px solid var(--border-color)', cursor: 'pointer' }}
+                              onClick={() => setZoomedImage(selectedQueueBooking.deposit_slip_url || null)}
+                            />
+                          ) : (
+                            <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>ไม่มีการอัปโหลดสลิป</span>
+                          )}
+                        </div>
+
+                        {/* Payments Slip Verification Actions Column */}
+                        <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '0.4rem' }}>
+                          <div style={{ fontWeight: 'bold', fontSize: '0.75rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.2rem', marginBottom: '0.2rem' }}>
+                            ตรวจสลิปมัดจำ
+                          </div>
+                          {selectedQueueBooking.deposit_slip_url && selectedQueueBooking.status === 'pending' ? (
+                            <>
+                              <button 
+                                type="button"
+                                className="btn btn-gold" 
+                                style={{ fontSize: '0.65rem', padding: '4px' }}
+                                onClick={async () => {
+                                  try {
+                                    const updated = await bookingService.updateStatus(selectedQueueBooking.id, 'approved');
+                                    if (updated) {
+                                      setBookings(prev => prev.map(item => item.id === selectedQueueBooking.id ? updated : item));
+                                      setSelectedQueueBooking(updated);
+                                      alert('ยืนยันเงินมัดจำ คิวได้รับการเปลี่ยนเป็นยืนยันแล้ว (Approved)');
+                                    }
+                                  } catch (e) {
+                                    alert('เกิดข้อผิดพลาด');
+                                  }
+                                }}
+                              >
+                                อนุมัติสลิป & ยืนยันคิวสัก
+                              </button>
+                              <button 
+                                type="button"
+                                className="btn btn-outline" 
+                                style={{ fontSize: '0.65rem', padding: '4px', color: '#e11d48', borderColor: 'rgba(225,29,72,0.2)' }}
+                                onClick={async () => {
+                                  try {
+                                    const updated = await bookingService.clearSlip(selectedQueueBooking.id);
+                                    if (updated) {
+                                      setBookings(prev => prev.map(item => item.id === selectedQueueBooking.id ? updated : item));
+                                      setSelectedQueueBooking(updated);
+                                      alert('ปฏิเสธยอดสลิปสำเร็จ คิวจะแสดงสถานะรออัปโหลดมัดจำใหม่');
+                                    }
+                                  } catch (e) {
+                                    alert('เกิดข้อผิดพลาด');
+                                  }
+                                }}
+                              >
+                                สลิปไม่ถูกต้อง
+                              </button>
+                            </>
+                          ) : (
+                            <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>ไม่มีความเคลื่อนไหวชำระเงิน</span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Right Column: Private Notes */}
+                  <div className="bento-card" style={{ padding: '1rem' }}>
+                    <div className="bento-card-title">
+                      <Sparkles size={16} />
+                      บันทึกส่วนตัวช่างสัก
+                    </div>
+                    
+                    {/* Notes List */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', overflowY: 'auto', maxHeight: '160px', flex: 1, fontSize: '0.75rem', marginBottom: '0.5rem' }}>
+                      {privateNotes.map((note, index) => (
+                        <div 
+                          key={index} 
+                          style={{ 
+                            padding: '6px 8px', 
+                            backgroundColor: 'rgba(255,255,255,0.03)', 
+                            borderLeft: '3px solid var(--accent-color)',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'flex-start'
+                          }}
+                        >
+                          <span style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', flex: 1 }}>{note}</span>
+                          <button 
+                            type="button"
+                            onClick={() => {
+                              const newNotes = privateNotes.filter((_, i) => i !== index);
+                              setPrivateNotes(newNotes);
+                              localStorage.setItem('157_private_notes', JSON.stringify(newNotes));
+                            }}
+                            style={{ background: 'none', border: 'none', color: '#e11d48', cursor: 'pointer', fontSize: '0.8rem', paddingLeft: '4px' }}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Add note field */}
+                    <div style={{ display: 'flex', gap: '0.4rem', borderTop: '1px solid var(--border-color)', paddingTop: '0.5rem' }}>
+                      <input 
+                        type="text" 
+                        className="bento-input" 
+                        placeholder="เพิ่มบันทึกส่วนตัวช่างสัก..." 
+                        style={{ flex: 1, padding: '0.25rem 0.5rem', fontSize: '0.75rem' }}
+                        value={newPrivateNote}
+                        onChange={e => setNewPrivateNote(e.target.value)}
+                      />
+                      <button 
+                        type="button"
+                        className="btn btn-gold" 
+                        style={{ padding: '0.25rem 0.6rem', fontSize: '0.75rem' }}
+                        onClick={() => {
+                          if (!newPrivateNote.trim()) return;
+                          const newNotes = [...privateNotes, newPrivateNote];
+                          setPrivateNotes(newNotes);
+                          localStorage.setItem('157_private_notes', JSON.stringify(newNotes));
+                          setNewPrivateNote('');
+                        }}
+                      >
+                        เพิ่ม
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
@@ -2084,127 +1800,666 @@ function App() {
               </div>
             )}
 
-            {/* Tattoo Aftercare Guidelines Editor Panel */}
+                                                            {/* Session Progress Panel */}
+            {dashSection === 'sessions' && (
+              <div className="bento-grid-container">
+                {/* Upper Section: 2-Column Portfolio Manager */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: '1.25rem' }}>
+                  
+                  {/* Left Column: Form Card */}
+                  <div className="bento-card active-glow">
+                    <div className="bento-card-title">
+                      <Sparkles size={16} style={{ color: 'var(--accent-color)' }} />
+                      {editingPortfolioId ? 'แก้ไขข้อมูลผลงานสัก' : 'อัปโหลดผลงานสักลงคลัง'}
+                    </div>
+
+                    <form 
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!newPortfolioTitle || !newPortfolioImage) {
+                          alert('กรุณากรอกชื่อผลงานและอัปโหลดรูปภาพผลงาน');
+                          return;
+                        }
+                        try {
+                          if (editingPortfolioId) {
+                            const updatedItem = await bookingService.updatePortfolioItem(editingPortfolioId, {
+                              title: newPortfolioTitle,
+                              style: newPortfolioStyle,
+                              placement: newPortfolioPlacement,
+                              time: newPortfolioTime,
+                              description: newPortfolioDesc,
+                              img: newPortfolioImage,
+                              artist: 'artist157'
+                            });
+                            if (updatedItem) {
+                              setPortfolioItems(prev => prev.map(p => p.id === editingPortfolioId ? updatedItem : p));
+                              setEditingPortfolioId(null);
+                              setNewPortfolioTitle('');
+                              setNewPortfolioDesc('');
+                              setNewPortfolioImage('');
+                              alert('อัปเดตข้อมูลผลงานสำเร็จ');
+                            }
+                          } else {
+                            const newItem = await bookingService.addPortfolioItem({
+                              title: newPortfolioTitle,
+                              style: newPortfolioStyle,
+                              placement: newPortfolioPlacement,
+                              time: newPortfolioTime,
+                              description: newPortfolioDesc,
+                              img: newPortfolioImage,
+                              artist: 'artist157'
+                            });
+                            if (newItem) {
+                              setPortfolioItems(prev => [...prev, newItem]);
+                              setNewPortfolioTitle('');
+                              setNewPortfolioDesc('');
+                              setNewPortfolioImage('');
+                              alert('เพิ่มผลงานลงคลังแกลเลอรีสำเร็จ');
+                            }
+                          }
+                        } catch (err) {
+                          alert('เกิดข้อผิดพลาดในการบันทึกข้อมูล');
+                        }
+                      }}
+                      style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', height: '100%', justifyContent: 'space-between' }}
+                    >
+                      <div>
+                        <div className="bento-input-group">
+                          <label className="bento-input-label">ชื่อผลงานลายสัก</label>
+                          <input 
+                            type="text" 
+                            className="bento-input" 
+                            placeholder="ระบุชื่อผลงาน..."
+                            value={newPortfolioTitle}
+                            onChange={e => setNewPortfolioTitle(e.target.value)}
+                          />
+                        </div>
+
+                        <div className="bento-input-group">
+                          <label className="bento-input-label">สไตล์ลายสัก</label>
+                          <select 
+                            className="bento-input" 
+                            value={newPortfolioStyle} 
+                            onChange={e => setNewPortfolioStyle(e.target.value)}
+                          >
+                            <option value="Minimalist Line Art">Minimalist Line Art</option>
+                            <option value="Black and Grey Realism">Black and Grey Realism</option>
+                            <option value="Cyberpunk Gothic">Cyberpunk Gothic</option>
+                            <option value="Traditional Thai">Traditional Thai</option>
+                            <option value="Minimal Luxury">Minimal Luxury</option>
+                          </select>
+                        </div>
+
+                        <div className="bento-input-group">
+                          <label className="bento-input-label">ตำแหน่งที่สัก</label>
+                          <input 
+                            type="text" 
+                            className="bento-input" 
+                            placeholder="เช่น แขน, ขา, หน้าอก..."
+                            value={newPortfolioPlacement}
+                            onChange={e => setNewPortfolioPlacement(e.target.value)}
+                          />
+                        </div>
+
+                        <div className="bento-input-group">
+                          <label className="bento-input-label">จำนวนรอบที่สัก (Sessions)</label>
+                          <input 
+                            type="text" 
+                            className="bento-input" 
+                            placeholder="เช่น 1 รอบ (Session)"
+                            value={newPortfolioTime}
+                            onChange={e => setNewPortfolioTime(e.target.value)}
+                          />
+                        </div>
+
+                        <div className="bento-input-group">
+                          <label className="bento-input-label">คำอธิบายเพิ่มเติม</label>
+                          <textarea 
+                            className="bento-input" 
+                            rows={2} 
+                            placeholder="อธิบายลายสัก..."
+                            value={newPortfolioDesc}
+                            onChange={e => setNewPortfolioDesc(e.target.value)}
+                          />
+                        </div>
+
+                        {/* Drag and Drop Zone style */}
+                        <div className="bento-input-group" style={{ marginTop: '0.25rem' }}>
+                          <label className="bento-input-label">รูปภาพผลงาน</label>
+                          <div 
+                            style={{ 
+                              border: '1.5px dashed var(--border-color)', 
+                              backgroundColor: 'var(--bg-main)', 
+                              padding: '1rem', 
+                              textAlign: 'center', 
+                              cursor: 'pointer',
+                              position: 'relative',
+                              outline: '1px solid rgba(217, 119, 6, 0.2)'
+                            }}
+                            onClick={() => document.getElementById('portfolio-file-upload')?.click()}
+                          >
+                            {newPortfolioImage ? (
+                              <img 
+                                src={newPortfolioImage} 
+                                alt="Preview" 
+                                style={{ maxHeight: '90px', maxWidth: '100%', objectFit: 'contain' }} 
+                              />
+                            ) : (
+                              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                                📁 คลิกเพื่ออัปโหลดรูปภาพผลงาน
+                              </div>
+                            )}
+                            <input 
+                              id="portfolio-file-upload"
+                              type="file" 
+                              accept="image/*" 
+                              style={{ display: 'none' }}
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  if (file.size > 10 * 1024 * 1024) {
+                                    alert('รูปภาพมีขนาดเกิน 10MB');
+                                    return;
+                                  }
+                                  try {
+                                    const compressedBase64 = await compressImage(file, 1200, 1200, 0.7);
+                                    setNewPortfolioImage(compressedBase64);
+                                  } catch (err) {
+                                    alert('เกิดข้อผิดพลาดในการโหลดรูปภาพ');
+                                  }
+                                }
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
+                        <button 
+                          type="submit" 
+                          className="btn btn-gold" 
+                          style={{ flex: 1, padding: '0.5rem', fontSize: '0.8rem' }}
+                        >
+                          {editingPortfolioId ? 'บันทึกการแก้ไข' : 'บันทึกผลงานลงคลัง'}
+                        </button>
+                        {editingPortfolioId && (
+                          <button 
+                            type="button" 
+                            className="btn btn-outline" 
+                            style={{ flex: 1, padding: '0.5rem', fontSize: '0.8rem' }}
+                            onClick={() => {
+                              setEditingPortfolioId(null);
+                              setNewPortfolioTitle('');
+                              setNewPortfolioDesc('');
+                              setNewPortfolioImage('');
+                            }}
+                          >
+                            ยกเลิก
+                          </button>
+                        )}
+                      </div>
+                    </form>
+                  </div>
+
+                  {/* Right Column: Portfolio Showcase Grid */}
+                  <div className="bento-card">
+                    <div className="bento-card-title">
+                      <Layers size={16} />
+                      คลังผลงานแกลเลอรีปัจจุบัน ({portfolioItems.length} รายการ)
+                    </div>
+
+                    <div 
+                      style={{ 
+                        display: 'grid', 
+                        gridTemplateColumns: 'repeat(2, 1fr)', 
+                        gap: '0.75rem', 
+                        overflowY: 'auto', 
+                        maxHeight: '400px',
+                        paddingRight: '4px'
+                      }}
+                    >
+                      {portfolioItems.length === 0 ? (
+                        <div style={{ gridColumn: 'span 2', textAlign: 'center', color: 'var(--text-secondary)', padding: '2rem', fontSize: '0.85rem' }}>
+                          ไม่มีผลงานสักในระบบขณะนี้
+                        </div>
+                      ) : (
+                        portfolioItems.map(item => (
+                          <div 
+                            key={item.id} 
+                            style={{ 
+                              backgroundColor: 'var(--bg-main)', 
+                              border: '1px solid var(--border-color)', 
+                              padding: '0.6rem',
+                              display: 'flex', 
+                              flexDirection: 'column', 
+                              justifyContent: 'space-between',
+                              boxShadow: 'var(--shadow-flat)'
+                            }}
+                          >
+                            <img 
+                              src={item.img} 
+                              alt={item.title} 
+                              style={{ width: '100%', height: '110px', objectFit: 'cover', border: '1px solid var(--border-color)', cursor: 'pointer', marginBottom: '0.4rem' }}
+                              onClick={() => setZoomedImage(item.img)}
+                            />
+                            <div>
+                              <div style={{ fontWeight: 'bold', fontSize: '0.75rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {item.title}
+                              </div>
+                              <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)' }}>
+                                {item.style} / {item.placement}
+                              </div>
+                              <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)' }}>
+                                {item.time}
+                              </div>
+                            </div>
+                            
+                            <div style={{ display: 'flex', gap: '0.25rem', marginTop: '0.5rem' }}>
+                              <button 
+                                className="btn btn-outline" 
+                                style={{ flex: 1, padding: '2px 4px', fontSize: '0.65rem' }}
+                                onClick={() => {
+                                  setEditingPortfolioId(item.id);
+                                  setNewPortfolioTitle(item.title);
+                                  setNewPortfolioStyle(item.style);
+                                  setNewPortfolioPlacement(item.placement);
+                                  setNewPortfolioTime(item.time);
+                                  setNewPortfolioDesc(item.description || '');
+                                  setNewPortfolioImage(item.img);
+                                }}
+                              >
+                                แก้ไข
+                              </button>
+                              <button 
+                                className="btn btn-outline" 
+                                style={{ flex: 1, padding: '2px 4px', fontSize: '0.65rem', color: '#e11d48', borderColor: 'rgba(225,29,72,0.2)' }}
+                                onClick={async () => {
+                                  if (confirm('คุณต้องการลบผลงานนี้ออกจากคลังหรือไม่?')) {
+                                    try {
+                                      const success = await bookingService.deletePortfolioItem(item.id);
+                                      if (success) {
+                                        setPortfolioItems(prev => prev.filter(p => p.id !== item.id));
+                                        if (editingPortfolioId === item.id) {
+                                          setEditingPortfolioId(null);
+                                          setNewPortfolioTitle('');
+                                          setNewPortfolioDesc('');
+                                          setNewPortfolioImage('');
+                                        }
+                                        alert('ลบผลงานเรียบร้อยแล้ว');
+                                      }
+                                    } catch (e) {
+                                      alert('เกิดข้อผิดพลาดในการลบ');
+                                    }
+                                  }
+                                }}
+                              >
+                                ลบ
+                              </button>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bottom Section: Tattoo Session Progress Logs */}
+                <div className="bento-card" style={{ marginTop: '0.5rem' }}>
+                  <div className="bento-card-title">
+                    <Clock size={16} />
+                    บันทึกความคืบหน้าการลงเข็มคิวลูกค้า
+                  </div>
+                  
+                  <div 
+                    style={{ 
+                      display: 'grid', 
+                      gridTemplateColumns: 'repeat(3, 1fr)', 
+                      gap: '1rem', 
+                      maxHeight: '220px', 
+                      overflowY: 'auto' 
+                    }}
+                  >
+                    {bookings.filter(b => b.status === 'approved' || b.status === 'completed').length === 0 ? (
+                      <div style={{ gridColumn: 'span 3', padding: '1.5rem', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                        ไม่มีคิวงานสักที่อนุมัติแล้วในขณะนี้
+                      </div>
+                    ) : (
+                      bookings.filter(b => b.status === 'approved' || b.status === 'completed').map(b => (
+                        <div 
+                          key={b.id} 
+                          style={{ 
+                            backgroundColor: 'var(--bg-main)', 
+                            border: '1px solid var(--border-color)', 
+                            padding: '0.75rem',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            boxShadow: 'var(--shadow-flat)'
+                          }}
+                        >
+                          <div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.25rem', marginBottom: '0.4rem' }}>
+                              <span style={{ fontWeight: 'bold', fontSize: '0.75rem', color: 'var(--accent-color)' }}>{b.customer_name}</span>
+                              <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', fontFamily: 'monospace' }}>#{b.id}</span>
+                            </div>
+                            <div style={{ fontSize: '0.7rem', lineHeight: '1.4' }}>
+                              <div><strong>สไตล์สัก:</strong> {b.tattoo_style} / {b.placement}</div>
+                              <div style={{ marginTop: '0.25rem', color: 'var(--text-secondary)', maxHeight: '45px', overflowY: 'auto', border: '1px solid var(--border-color)', padding: '2px' }}>
+                                <strong>ความคืบหน้า:</strong><br />
+                                <span style={{ color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }}>{b.artist_notes || 'ไม่มีบันทึก'}</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', marginTop: '0.5rem', borderTop: '1px solid var(--border-color)', paddingTop: '0.4rem' }}>
+                            <input 
+                              type="text" 
+                              className="bento-input" 
+                              placeholder="โน้ตรอบล่าสุด..."
+                              style={{ padding: '0.25rem', fontSize: '0.7rem' }}
+                              value={b.id === sessionBookingId ? sessionNotes : ''}
+                              onChange={e => {
+                                setSessionBookingId(b.id);
+                                setSessionNotes(e.target.value);
+                              }}
+                            />
+                            <button 
+                              className="btn btn-gold" 
+                              style={{ padding: '3px', fontSize: '0.7rem' }}
+                              onClick={async () => {
+                                if (b.id !== sessionBookingId || !sessionNotes.trim()) {
+                                  alert('กรุณาระบุข้อมูลความคืบหน้าในช่องโน้ตรอบล่าสุดของคิวนี้ก่อนบันทึก');
+                                  return;
+                                }
+                                try {
+                                  const updatedNotes = b.artist_notes 
+                                    ? `${b.artist_notes}\n[อัปเดต: ${new Date().toLocaleDateString('th-TH')}]: ${sessionNotes}` 
+                                    : `[อัปเดต: ${new Date().toLocaleDateString('th-TH')}]: ${sessionNotes}`;
+                                  const updated = await bookingService.updateProgress(b.id, updatedNotes, b.reference_image_url || '');
+                                  if (updated) {
+                                    setBookings(prev => prev.map(item => item.id === b.id ? updated : item));
+                                    setSessionNotes('');
+                                    setSessionBookingId(null);
+                                    alert('บันทึกความคืบหน้าของเซสชันสำเร็จ');
+                                  }
+                                } catch (err) {
+                                  alert('เกิดข้อผิดพลาดในการบันทึกข้อมูล');
+                                }
+                              }}
+                            >
+                              บันทึกความคืบหน้า
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}{dashSection === 'payments' && (
+              <div>
+                <h4 style={{ fontSize: '1.2rem', marginBottom: '1.5rem', color: 'var(--accent-color)' }}>ตรวจสอบหลักฐานสลิปเงินมัดจำของลูกค้า</h4>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '1.5rem' }}>
+                  {bookings.filter(b => b.deposit_slip_url).length === 0 ? (
+                    <div style={{ padding: '2rem', textAlign: 'center', backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', color: 'var(--text-secondary)', width: '100%' }}>
+                      ไม่มีการส่งหลักฐานสลิปโอนมัดจำในขณะนี้
+                    </div>
+                  ) : (
+                    bookings.filter(b => b.deposit_slip_url).map(b => (
+                      <div key={b.id} style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
+                          <div>
+                            <span style={{ fontWeight: 'bold' }}>{b.customer_name}</span>
+                            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{b.customer_phone}</div>
+                          </div>
+                          <span style={{ fontSize: '0.8rem', color: 'var(--accent-color)', fontFamily: 'monospace' }}>{b.id}</span>
+                        </div>
+                        <div style={{ fontSize: '0.85rem' }}>
+                          <div>สไตล์สัก: {b.tattoo_style}</div>
+                          <div>ราคาประเมินรวม: ฿{b.total_price?.toLocaleString()}</div>
+                          <div style={{ color: '#f59e0b', fontWeight: 'bold', marginTop: '4px' }}>ยอดมัดจำที่ต้องชำระ: ฿{b.deposit_amount?.toLocaleString() || '1,000'}</div>
+                        </div>
+
+                        {/* Display uploaded e-Slip */}
+                        <div>
+                          <span style={{ fontSize: '0.85rem', display: 'block', marginBottom: '0.5rem' }}>รูปภาพสลิปโอนเงิน:</span>
+                          <img 
+                            src={b.deposit_slip_url} 
+                            alt="e-Slip Proof" 
+                            style={{ width: '100%', maxHeight: '300px', objectFit: 'contain', border: '1px solid var(--border-color)' }} 
+                          />
+                        </div>
+
+                        {/* Actions for slip verification */}
+                        <div style={{ display: 'flex', gap: '0.5rem' }}>
+                          <button 
+                            className="btn btn-gold" 
+                            style={{ flex: 1, padding: '0.5rem', fontSize: '0.8rem' }}
+                            onClick={async () => {
+                              try {
+                                const updated = await bookingService.updateStatus(b.id, 'approved');
+                                if (updated) {
+                                  setBookings(prev => prev.map(item => item.id === b.id ? updated : item));
+                                  alert('ยืนยันยอดเงินมัดจำเรียบร้อยแล้ว คิวได้รับการเปลี่ยนสถานะเป็นยืนยันแล้ว (Approved)');
+                                }
+                              } catch (err) {
+                                alert('เกิดข้อผิดพลาดในการตรวจสอบ');
+                              }
+                            }}
+                          >
+                            อนุมัติยอดมัดจำ
+                          </button>
+                          <button 
+                            className="btn btn-outline" 
+                            style={{ flex: 1, padding: '0.5rem', fontSize: '0.8rem', color: '#e11d48', borderColor: 'rgba(225, 29, 72, 0.2)' }}
+                            onClick={async () => {
+                              try {
+                                // Clear slip and keep pending
+                                const updated = await bookingService.clearSlip(b.id);
+                                if (updated) {
+                                  setBookings(prev => prev.map(item => item.id === b.id ? updated : item));
+                                  alert('ปฏิเสธหลักฐานสลิปเรียบร้อยแล้ว คิวจะกลับไปสถานะรอสลิปโอนเงิน');
+                                }
+                              } catch (err) {
+                                alert('เกิดข้อผิดพลาด');
+                              }
+                            }}
+                          >
+                            ปฏิเสธสลิป
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Aftercare Guidelines Editor Panel */}
             {dashSection === 'aftercare' && (
-              <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', borderRadius: '0px', padding: '2rem', maxWidth: '800px', boxShadow: 'var(--shadow-flat)' }}>
+              <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', padding: '2.5rem', maxWidth: '800px' }}>
                 <h3 style={{ fontFamily: 'var(--font-heading)', color: 'var(--accent-color)', fontSize: '1.4rem', marginBottom: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
-                  แก้ไขคู่มือแนะนำการดูแลหลังการสัก
+                  แก้ไขคู่มือการดูแลหลังสัก (Tattoo Aftercare Guidelines)
                 </h3>
                 <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '0.9rem' }}>
-                  เขียนหรือแก้ไขคำแนะนำวิธีปฏิบัติหลังสักเสร็จสิ้น ข้อความเหล่านี้จะไปแสดงผลที่หน้าติดตามคิวสักของฝั่งลูกค้าทันทีเมื่อคิวของลูกค้าเปลี่ยนสถานะเป็น "เสร็จสิ้น"
+                  ข้อความคำแนะนำด้านล่างนี้จะแสดงบนหน้าเช็คสถานะคิวของลูกค้าโดยอัตโนมัติ เมื่อคิวสักเปลี่ยนสถานะเป็น "สักเสร็จสิ้น" (Completed) เพื่อช่วยแนะนำดูแลรักษาแผลหลังสัก
                 </p>
 
                 <div className="form-group">
-                  <label className="form-label" style={{ fontWeight: 'bold' }}>เนื้อหาคำแนะนำ (รองรับหลายบรรทัด)</label>
+                  <label className="form-label">คำแนะนำการดูแลแผลหลังสัก</label>
                   <textarea 
-                    className="form-textarea"
-                    rows={12}
-                    style={{ fontFamily: 'var(--font-body)', fontSize: '0.95rem', lineHeight: '1.6', width: '100%', padding: '1rem' }}
+                    rows={8} 
+                    className="form-textarea" 
                     value={aftercareGuidelines}
                     onChange={e => setAftercareGuidelines(e.target.value)}
-                    placeholder="เขียนแนะนำการดูแลแผลสัก..."
-                  ></textarea>
+                    placeholder="เขียนข้อความคำแนะนำดูแลแผล..."
+                  />
                 </div>
 
-                <div style={{ marginTop: '1.5rem' }}>
-                  <button 
-                    className="btn btn-gold" 
-                    onClick={() => {
-                      localStorage.setItem('157_aftercare_guidelines', aftercareGuidelines);
-                      alert('บันทึกคู่มือแนะนำการดูแลหลังการสักเรียบร้อยแล้ว!');
-                    }}
-                  >
-                    บันทึกข้อมูลคู่มือ
-                  </button>
-                </div>
-
-                <div style={{ marginTop: '2rem', backgroundColor: 'var(--bg-darker)', border: '1px solid var(--border-color)', padding: '1.5rem' }}>
-                  <h4 style={{ fontSize: '1rem', marginBottom: '0.75rem', fontWeight: 'bold' }}>👁️ พรีวิวหน้าจอของลูกค้า:</h4>
-                  <div style={{ borderLeft: '3px solid var(--accent-color)', paddingLeft: '1rem', color: 'var(--text-primary)', whiteSpace: 'pre-wrap', lineHeight: '1.6', fontSize: '0.9rem' }}>
-                    {aftercareGuidelines}
-                  </div>
-                </div>
+                <button 
+                  className="btn btn-gold" 
+                  style={{ width: '100%', marginTop: '1rem' }}
+                  onClick={() => {
+                    localStorage.setItem('157_aftercare_guidelines', aftercareGuidelines);
+                    alert('บันทึกคู่มือดูแลรักษาหลังสักเรียบร้อยแล้ว ข้อมูลจะอัปเดตไปแสดงผลที่ลูกค้าทันที');
+                  }}
+                >
+                  บันทึกคู่มือหลังสัก
+                </button>
               </div>
             )}
           </main>
         </div>
-      )}
-
-      {/* Studio Atmosphere Modal */}
-      {showStudioModal && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.85)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', backdropFilter: 'blur(8px)' }} onClick={() => setShowStudioModal(false)}>
-          <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', maxWidth: '700px', width: '100%', padding: '2rem', position: 'relative', boxShadow: 'var(--shadow-flat)' }} onClick={e => e.stopPropagation()}>
-            <button style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: 'var(--text-primary)' }} onClick={() => setShowStudioModal(false)}>✕</button>
-            <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.8rem', color: 'var(--accent-color)', marginBottom: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>📸 บรรยากาศภายใน 157 TATTOO</h3>
-            <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '0.9rem' }}>สัมผัสความเป็นส่วนตัวในสตูดิโอระบบปิดที่เงียบสงบ สะอาดสะอ้าน และเพลิดเพลินกับดนตรีตลอดช่วงการทำงาน</p>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.5rem' }}>
-              <img src="https://images.unsplash.com/photo-1560066984-138dadb4c035?q=80&w=600&auto=format&fit=crop" alt="Interior 1" style={{ width: '100%', height: '180px', objectFit: 'cover', border: '1px solid var(--border-color)' }} />
-              <img src="https://images.unsplash.com/photo-1598371839696-5c5bb00bdc28?q=80&w=600&auto=format&fit=crop" alt="Interior 2" style={{ width: '100%', height: '180px', objectFit: 'cover', border: '1px solid var(--border-color)' }} />
-            </div>
-            <button className="btn btn-gold" style={{ width: '100%' }} onClick={() => { setShowStudioModal(false); setActiveTab('booking'); }}>จองคิวสัมผัสประสบการณ์จริง</button>
-          </div>
         </div>
       )}
 
-      {/* Safety & Sterilization Modal */}
+      {/* Safety Standards Modal */}
       {showSafetyModal && (
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.85)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', backdropFilter: 'blur(8px)' }} onClick={() => setShowSafetyModal(false)}>
-          <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', maxWidth: '600px', width: '100%', padding: '2rem', position: 'relative', boxShadow: 'var(--shadow-flat)' }} onClick={e => e.stopPropagation()}>
+          <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', maxWidth: '550px', width: '100%', padding: '2.5rem', position: 'relative', boxShadow: 'var(--shadow-flat)' }} onClick={e => e.stopPropagation()}>
             <button style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: 'var(--text-primary)' }} onClick={() => setShowSafetyModal(false)}>✕</button>
-            <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.8rem', color: 'var(--accent-color)', marginBottom: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>🛡️ มาตรฐานความสะอาดระดับโรงพยาบาล</h3>
-            <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '0.9rem' }}>ทางร้าน 157 TATTOO STUDIO ให้ความสำคัญกับความปลอดภัยและสุขอนามัยของลูกค้าสูงสุดเป็นอันดับแรก</p>
-            <div style={{ fontSize: '0.85rem', lineHeight: '1.6', display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.5rem', color: 'var(--text-primary)', textAlign: 'left' }}>
-              <div>🟢 <strong>เข็มและกระบอกเข็มชิ้นเดี่ยว (Single-use disposable needles)</strong>: แกะกล่องใหม่ต่อหน้าลูกค้าทุกครั้ง ใช้ครั้งเดียวแล้วทิ้งลงถังขยะชีวภาพทันที</div>
-              <div>🟢 <strong>การอบฆ่าเชื้อทางการแพทย์ (Autoclave Sterilization)</strong>: อุปกรณ์จับยึดโลหะผ่านการอบความดันไอน้ำร้อนสูงระดับมาตรฐานห้องผ่าตัด</div>
-              <div>🟢 <strong>สีกรดแบรนด์นำเข้าแท้ 100% (Imported FDA Inks)</strong>: ปลอดภัย ไม่ก่อการแพ้หรือระคายเคืองต่อผิวหนัง สีติดทนนานไม่เพี้ยน</div>
-              <div>🟢 <strong>ความสะอาดในพื้นที่ปฏิบัติงาน (Sanitized Workspace)</strong>: ทำความสะอาดเตียงและเครื่องมือด้วยน้ำยาฆ่าเชื้อเกรดโรงพยาบาลก่อนและหลังสักทุกครั้ง</div>
-            </div>
-            <button className="btn btn-gold" style={{ width: '100%' }} onClick={() => setShowSafetyModal(false)}>เข้าใจแล้ว ปลอดภัยมั่นใจได้</button>
+            <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.6rem', color: 'var(--accent-color)', marginBottom: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>🛡️ มาตรฐานความปลอดภัย 100%</h3>
+            <ul style={{ paddingLeft: '1.2rem', display: 'flex', flexDirection: 'column', gap: '0.75rem', lineHeight: '1.6', fontSize: '0.95rem' }}>
+              <li><strong>เข็มและอุปกรณ์สัมผัสผิวหนัง:</strong> เปลี่ยนใหม่ 100% สำหรับลูกค้าทุกคน แกะกล่องใหม่ให้เห็นต่อหน้าก่อนเริ่มงานสักทุกครั้ง</li>
+              <li><strong>เครื่องมือหลัก (Tattoo Machine & Grips):</strong> ผ่านระบบการอบฆ่าเชื้อประสิทธิภาพสูงด้วยตู้อบแรงดันไอน้ำ Autoclave มาตรฐานทางการแพทย์</li>
+              <li><strong>สีสักพรีเมียม (Premium Ink Colors):</strong> ใช้สีนำเข้าของแท้ (USA/EU) ปราศจากสารโลหะหนักที่เป็นอันตราย ไม่ระคายเคืองต่อผิวหนัง</li>
+              <li><strong>มาตรการป้องกันความสะอาด:</strong> ช่างสักสวมถุงมือไนไตรล์แพทย์และคลุมพื้นผิวสัมผัสอุปกรณ์ด้วยพลาสติกป้องกันสิ่งสกปรกทุกตารางนิ้ว</li>
+            </ul>
           </div>
         </div>
       )}
 
-      {/* Tattoo Consultation Modal */}
+      {/* Private Studio Modal */}
+      {showStudioModal && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.85)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', backdropFilter: 'blur(8px)' }} onClick={() => setShowStudioModal(false)}>
+          <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', maxWidth: '700px', width: '100%', padding: '2.5rem', position: 'relative', boxShadow: 'var(--shadow-flat)' }} onClick={e => e.stopPropagation()}>
+            <button style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: 'var(--text-primary)' }} onClick={() => setShowStudioModal(false)}>✕</button>
+            <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.6rem', color: 'var(--accent-color)', marginBottom: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>✨ บรรยากาศพรีเมียม Private Studio</h3>
+            <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '0.9rem' }}>เราจัดสภาพแวดล้อมที่สะอาด สบาย และมีความเป็นส่วนตัวสูง เพื่อลดความตึงเครียดและเพิ่มสมาธิให้ลูกค้าในระหว่างรับการลงเข็ม</p>
+            
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.5rem' }}>
+              <img src="https://images.unsplash.com/photo-1560066984-138dadb4c035?q=80&w=400&auto=format&fit=crop" alt="Studio Area 1" style={{ width: '100%', height: '180px', objectFit: 'cover', border: '1px solid var(--border-color)' }} />
+              <img src="https://images.unsplash.com/photo-1598371839696-5c5bb00bdc28?q=80&w=400&auto=format&fit=crop" alt="Studio Area 2" style={{ width: '100%', height: '180px', objectFit: 'cover', border: '1px solid var(--border-color)' }} />
+            </div>
+
+            <div style={{ fontSize: '0.9rem', lineHeight: '1.5' }}>
+              🛋️ <strong>สิ่งอำนวยความสะดวก:</strong> โซฟาพักผ่อนระดับพรีเมียม, เครื่องดื่มชา-กาแฟบริการฟรี, ระบบเครื่องเสียงส่วนตัว (ปรับแต่งแนวเพลงที่ชอบฟังได้), และความเป็นส่วนตัวสำหรับชั่วโมงลงเข็มอันยาวนาน
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Consultation Modal */}
       {showConsultModal && (
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.85)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', backdropFilter: 'blur(8px)' }} onClick={() => setShowConsultModal(false)}>
           <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', maxWidth: '500px', width: '100%', padding: '2.5rem', position: 'relative', boxShadow: 'var(--shadow-flat)', textAlign: 'center' }} onClick={e => e.stopPropagation()}>
             <button style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: 'var(--text-primary)' }} onClick={() => setShowConsultModal(false)}>✕</button>
             
-            <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.8rem', color: 'var(--accent-color)', marginBottom: '0.5rem' }}>💬 ปรึกษางานสัก</h3>
-            <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '0.85rem' }}>สามารถส่งรูปภาพแบบร่าง หรือคุยคอนเซ็ปต์งานสักกับช่างเพื่อประเมินราคาได้ฟรีทางช่องทางด้านล่างนี้</p>
+            <div style={{ background: 'rgba(245, 158, 11, 0.1)', width: '64px', height: '64px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.2rem auto', border: '1px solid var(--border-color)' }}>
+              <Flame size={32} style={{ color: '#f59e0b' }} />
+            </div>
             
-            <div style={{ backgroundColor: 'var(--bg-darker)', border: '1px solid var(--border-color)', padding: '1.5rem', borderRadius: '0px', marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem' }}>
-              <div style={{ width: '120px', height: '120px', backgroundColor: '#fff', border: '1px solid var(--border-color)', padding: '0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                {/* Mock QR Code representation in luxury style */}
-                <div style={{ border: '4px solid #1a1a1a', width: '100px', height: '100px', display: 'flex', flexWrap: 'wrap', contentVisibility: 'auto' }}>
-                  <div style={{ width: '30px', height: '30px', backgroundColor: '#1a1a1a' }}></div>
-                  <div style={{ width: '40px', height: '30px', backgroundColor: '#fff' }}></div>
-                  <div style={{ width: '30px', height: '30px', backgroundColor: '#1a1a1a' }}></div>
-                  <div style={{ width: '50px', height: '30px', backgroundColor: '#1a1a1a' }}></div>
-                  <div style={{ width: '50px', height: '30px', backgroundColor: '#fff' }}></div>
-                  <div style={{ width: '30px', height: '40px', backgroundColor: '#1a1a1a' }}></div>
-                  <div style={{ width: '40px', height: '40px', backgroundColor: '#1a1a1a' }}></div>
-                  <div style={{ width: '30px', height: '40px', backgroundColor: '#fff' }}></div>
-                </div>
-              </div>
-              <div style={{ fontSize: '0.9rem', fontWeight: 'bold', color: 'var(--text-primary)' }}>📱 LINE ID: <span style={{ color: '#f59e0b' }}>@157tattoo</span></div>
-              <a 
-                href="https://line.me" 
-                target="_blank" 
-                rel="noopener noreferrer" 
-                className="btn btn-gold" 
-                style={{ padding: '0.4rem 1rem', fontSize: '0.8rem', textDecoration: 'none', display: 'inline-block' }}
-              >
-                เพิ่มเพื่อนทาง LINE
-              </a>
+            <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.6rem', color: 'var(--accent-color)', marginBottom: '0.5rem' }}>ปรึกษางานสัก</h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '1.5rem' }}>คุณสามารถส่งไอเดียลายสักที่ชอบเพื่อสอบถามขนาด ตำแหน่ง และราคาประเมินเบื้องต้นได้ฟรีผ่านทางช่องทางติดต่อหลักของเรา</p>
+            
+            {/* QR Code Placeholder */}
+            <div style={{ display: 'inline-block', backgroundColor: '#fff', padding: '0.75rem', border: '1px solid var(--border-color)', marginBottom: '1.5rem' }}>
+              <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https://line.me/ti/p/~@157tattoo" alt="LINE QR Code" style={{ display: 'block', width: '150px', height: '150px' }} />
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.85rem', color: 'var(--text-primary)', textAlign: 'left', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', textAlign: 'left', fontSize: '0.9rem', borderTop: '1px solid var(--border-color)', paddingTop: '1.2rem' }}>
+              <div>💬 <strong>LINE ID:</strong> @157tattoo (พิมพ์เครื่องหมาย @ ด้วย)</div>
               <div>📸 <strong>Instagram:</strong> @157tattoo_studio</div>
-              <div>📞 <strong>เบอร์โทรศัพท์ร้าน:</strong> 085-157-1571 (12:00 - 21:00 น.)</div>
+              <div>📞 <strong>เบอร์โทรร้าน:</strong> 02-157-XXXX (10:00 - 21:00 น.)</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Calendar Booking Details Modal */}
+      {selectedBookingDetails && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.85)', zIndex: 1050, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', backdropFilter: 'blur(8px)' }} onClick={() => setSelectedBookingDetails(null)}>
+          <div style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-width) solid var(--border-color)', maxWidth: '650px', width: '100%', padding: '2.5rem', position: 'relative', boxShadow: 'var(--shadow-flat)', fontFamily: 'Space Grotesk, sans-serif' }} onClick={e => e.stopPropagation()}>
+            <button style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: 'var(--text-primary)' }} onClick={() => setSelectedBookingDetails(null)}>✕</button>
+            <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.5rem', color: 'var(--accent-color)', marginBottom: '1.5rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
+              📋 รายละเอียดคิวจอง #{selectedBookingDetails.id}
+            </h3>
+            
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.5rem', fontSize: '0.9rem', lineHeight: '1.6' }}>
+              <div>
+                <strong>ชื่อลูกค้า:</strong> {selectedBookingDetails.customer_name}<br />
+                <strong>เบอร์โทรศัพท์:</strong> {selectedBookingDetails.customer_phone}<br />
+                <strong>อีเมล:</strong> {selectedBookingDetails.customer_email}<br />
+                <strong>วันที่จอง:</strong> {selectedBookingDetails.preferred_date}<br />
+                <strong>เวลา:</strong> {selectedBookingDetails.preferred_time} น.
+              </div>
+              <div>
+                <strong>สไตล์งานสัก:</strong> {selectedBookingDetails.tattoo_style}<br />
+                <strong>ตำแหน่งสรีระ:</strong> {selectedBookingDetails.placement}<br />
+                <strong>ขนาดประเมิน:</strong> ประมาณ {selectedBookingDetails.size_cm} ซม.<br />
+                <strong>ราคาประเมินรวม:</strong> ฿{selectedBookingDetails.total_price || 'ยังไม่ระบุ'}<br />
+                <strong>เงินมัดจำ:</strong> ฿{selectedBookingDetails.deposit_amount || 'ยังไม่ระบุ'}
+              </div>
             </div>
 
-            <button className="btn btn-outline" style={{ width: '100%', marginTop: '1.5rem' }} onClick={() => setShowConsultModal(false)}>ปิดหน้าต่าง</button>
+            {selectedBookingDetails.medical_conditions && (
+              <div style={{ padding: '0.5rem 1rem', backgroundColor: 'rgba(225, 29, 72, 0.1)', borderLeft: '4px solid #e11d48', color: '#e11d48', fontSize: '0.85rem', marginBottom: '1.5rem', fontWeight: 'bold' }}>
+                ⚠️ ข้อจำกัดทางการแพทย์: {selectedBookingDetails.medical_conditions}
+              </div>
+            )}
+
+            {selectedBookingDetails.artist_notes && (
+              <div style={{ padding: '0.5rem 1rem', backgroundColor: 'rgba(245, 158, 11, 0.1)', borderLeft: '4px solid #f59e0b', color: '#f59e0b', fontSize: '0.85rem', marginBottom: '1.5rem' }}>
+                📝 โน้ตช่างสัก: {selectedBookingDetails.artist_notes}
+              </div>
+            )}
+
+            {/* Images Row */}
+            <div style={{ display: 'flex', gap: '1rem', borderTop: '1px solid var(--border-color)', paddingTop: '1.5rem' }}>
+              {selectedBookingDetails.reference_image_url && (
+                <div style={{ flex: 1, textAlign: 'center' }}>
+                  <span style={{ fontSize: '0.75rem', display: 'block', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>ภาพอ้างอิง/แบบร่าง</span>
+                  <img 
+                    src={selectedBookingDetails.reference_image_url} 
+                    alt="Reference" 
+                    style={{ width: '100%', height: '120px', objectFit: 'cover', border: '1px solid var(--border-color)', cursor: 'pointer' }}
+                    onClick={() => { setZoomedImage(selectedBookingDetails.reference_image_url || null); }}
+                  />
+                </div>
+              )}
+              {selectedBookingDetails.placement_photo_url && (
+                <div style={{ flex: 1, textAlign: 'center' }}>
+                  <span style={{ fontSize: '0.75rem', display: 'block', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>ภาพผิวหนัง/สรีระจริง</span>
+                  <img 
+                    src={selectedBookingDetails.placement_photo_url} 
+                    alt="Skin Spot" 
+                    style={{ width: '100%', height: '120px', objectFit: 'cover', border: '1px solid var(--border-color)', cursor: 'pointer' }}
+                    onClick={() => { setZoomedImage(selectedBookingDetails.placement_photo_url || null); }}
+                  />
+                </div>
+              )}
+              {selectedBookingDetails.deposit_slip_url && (
+                <div style={{ flex: 1, textAlign: 'center' }}>
+                  <span style={{ fontSize: '0.75rem', display: 'block', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>สลิปมัดจำ</span>
+                  <img 
+                    src={selectedBookingDetails.deposit_slip_url} 
+                    alt="Deposit Slip" 
+                    style={{ width: '100%', height: '120px', objectFit: 'cover', border: '1px solid var(--border-color)', cursor: 'pointer' }}
+                    onClick={() => { setZoomedImage(selectedBookingDetails.deposit_slip_url || null); }}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Zoomed Image Preview Modal */}
+      {zoomedImage && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.92)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', backdropFilter: 'blur(10px)' }} onClick={() => setZoomedImage(null)}>
+          <div style={{ position: 'relative', maxWidth: '90%', maxHeight: '90%', display: 'flex', flexDirection: 'column', alignItems: 'center' }} onClick={e => e.stopPropagation()}>
+            <button style={{ position: 'absolute', top: '-2.5rem', right: 0, background: 'none', border: 'none', fontSize: '2rem', cursor: 'pointer', color: '#fff' }} onClick={() => setZoomedImage(null)}>✕</button>
+            <img src={zoomedImage} alt="Zoomed View" style={{ maxWidth: '100%', maxHeight: '80vh', objectFit: 'contain', border: '2px solid var(--border-color)', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)' }} />
           </div>
         </div>
       )}

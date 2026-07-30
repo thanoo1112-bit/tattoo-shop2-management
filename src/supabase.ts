@@ -17,6 +17,18 @@ export interface TattooSession {
   date: string;
 }
 
+export interface PortfolioItem {
+  id: string;
+  style: string;
+  title: string;
+  description: string;
+  img: string;
+  artist: string;
+  placement: string;
+  time: string;
+  created_at?: string;
+}
+
 // Mock database using localStorage
 export interface Booking {
   id: string;
@@ -32,6 +44,8 @@ export interface Booking {
   artist_notes?: string;
   medical_conditions?: string;
   image_url?: string;
+  reference_image_url?: string;
+  placement_photo_url?: string;
   deposit_slip_url?: string;
   deposit_amount?: number;
   total_price?: number;
@@ -96,6 +110,84 @@ const getMockBookings = (): Booking[] => {
 
 const saveMockBookings = (bookings: Booking[]) => {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(bookings));
+};
+
+const PORTFOLIO_STORAGE_KEY = '157_portfolio_items';
+
+const getMockPortfolio = (): PortfolioItem[] => {
+  const data = localStorage.getItem(PORTFOLIO_STORAGE_KEY);
+  if (!data) {
+    // Seed initial demo portfolio data
+    const initial: PortfolioItem[] = [
+      {
+        id: 'p1',
+        style: 'Traditional Japanese (Irezumi)',
+        title: 'Ryu & Sakura Full Sleeve',
+        description: 'ลายมังกรพาดผ่านกิ่งซากุระ ลงสีสไตล์ญี่ปุ่นโบราณ คมชัดลึกและมีความหมายมงคล',
+        img: 'https://images.unsplash.com/photo-1598371839696-5c5bb00bdc28?q=80&w=800&auto=format&fit=crop',
+        artist: 'ช่างสักประจำร้าน',
+        placement: 'แขน (Arm)',
+        time: '3 รอบ (Sessions)'
+      },
+      {
+        id: 'p2',
+        style: 'Cyberpunk Blackwork / Neo-Tribal',
+        title: 'Geometric Neo-Tribal Chest Piece',
+        description: 'ลายเส้นเรขาคณิตผสานความเป็นไซเบอร์พังก์ ลายทึบสีดำดุดันและสมมาตรอย่างเฉียบคม',
+        img: 'https://images.pexels.com/photos/1453008/pexels-photo-1453008.jpeg?auto=compress&cs=tinysrgb&w=800',
+        artist: 'ช่างสักประจำร้าน',
+        placement: 'หน้าอก (Chest)',
+        time: '2 รอบ (Sessions)'
+      },
+      {
+        id: 'p3',
+        style: 'Minimalist Line Art',
+        title: 'Minimal Moon & Wave',
+        description: 'ลายพระจันทร์และเกลียวคลื่นขนาดเล็ก ลายเส้นคมกริบสไตล์มินิมอลเรียบหรูดูแพง',
+        img: 'https://images.pexels.com/photos/2065848/pexels-photo-2065848.jpeg?auto=compress&cs=tinysrgb&w=800',
+        artist: 'ช่างสักประจำร้าน',
+        placement: 'ข้อมือ (Wrist)',
+        time: '1 รอบ (Sessions)'
+      },
+      {
+        id: 'p4',
+        style: 'Realism (เหมือนจริง)',
+        title: 'Lion Portrait Back Piece',
+        description: 'ภาพเหมือนหัวสิงโต ลงเงาละเอียดแสงเงาเสมือนจริง แสดงพลังและความน่าเกรงขาม',
+        img: 'https://images.pexels.com/photos/955938/pexels-photo-955938.jpeg?auto=compress&cs=tinysrgb&w=800',
+        artist: 'ช่างสักประจำร้าน',
+        placement: 'แผ่นหลัง (Back)',
+        time: '4 รอบ (Sessions)'
+      },
+      {
+        id: 'p5',
+        style: 'Chicano & Graywash',
+        title: 'Chicano Hand Rose',
+        description: 'ลายดอกกุหลาบหลังมือ ลงสีสไตล์เกรย์วอชเงาดำไล่เฉด สวยเข้มมีสไตล์เฉพาะตัว',
+        img: 'https://images.pexels.com/photos/3120485/pexels-photo-3120485.jpeg?auto=compress&cs=tinysrgb&w=800',
+        artist: 'ช่างสักประจำร้าน',
+        placement: 'หลังมือ (Hand)',
+        time: '1 รอบ (Sessions)'
+      },
+      {
+        id: 'p6',
+        style: 'Minimalist Line Art',
+        title: 'Abstract Face Contour',
+        description: 'ลายเส้นเดี่ยววาดโครงหน้าแนวนามธรรม เรียบหรู สะท้อนศิลปะที่เรียบง่ายแต่ลึกซึ้ง',
+        img: 'https://images.pexels.com/photos/4123897/pexels-photo-4123897.jpeg?auto=compress&cs=tinysrgb&w=800',
+        artist: 'ช่างสักประจำร้าน',
+        placement: 'น่อง (Calf)',
+        time: '1 รอบ (Sessions)'
+      }
+    ];
+    localStorage.setItem(PORTFOLIO_STORAGE_KEY, JSON.stringify(initial));
+    return initial;
+  }
+  return JSON.parse(data);
+};
+
+const saveMockPortfolio = (items: PortfolioItem[]) => {
+  localStorage.setItem(PORTFOLIO_STORAGE_KEY, JSON.stringify(items));
 };
 
 export const bookingService = {
@@ -190,5 +282,94 @@ export const bookingService = {
     const filtered = current.filter(b => b.id !== id);
     saveMockBookings(filtered);
     return true;
+  },
+
+  async assessPrice(id: string, totalPrice: number, depositAmount: number): Promise<Booking | null> {
+    return bookingService.updateBooking(id, { total_price: totalPrice, deposit_amount: depositAmount });
+  },
+
+  async updateSlip(id: string, slipUrl: string): Promise<Booking | null> {
+    return bookingService.updateBooking(id, { deposit_slip_url: slipUrl });
+  },
+
+  async clearSlip(id: string): Promise<Booking | null> {
+    // For mock, set to empty string
+    return bookingService.updateBooking(id, { deposit_slip_url: '' });
+  },
+
+  async updateProgress(id: string, artistNotes: string, progressPhotoUrl?: string): Promise<Booking | null> {
+    return bookingService.updateBooking(id, { artist_notes: artistNotes, reference_image_url: progressPhotoUrl });
+  },
+
+  async getPortfolioItems(): Promise<PortfolioItem[]> {
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('portfolio')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (!error) return data as PortfolioItem[];
+      console.error('Supabase query portfolio error, falling back to mock:', error);
+    }
+    return getMockPortfolio();
+  },
+
+  async addPortfolioItem(item: Omit<PortfolioItem, 'id'>): Promise<PortfolioItem> {
+    const newItem: PortfolioItem = {
+      ...item,
+      id: `p-${Math.floor(1000 + Math.random() * 9000)}`,
+      created_at: new Date().toISOString()
+    };
+
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('portfolio')
+        .insert([newItem])
+        .select()
+        .single();
+      if (!error) return data as PortfolioItem;
+      console.error('Supabase insert portfolio error, falling back to mock:', error);
+    }
+
+    const current = getMockPortfolio();
+    current.push(newItem);
+    saveMockPortfolio(current);
+    return newItem;
+  },
+
+  async deletePortfolioItem(id: string): Promise<boolean> {
+    if (supabase) {
+      const { error } = await supabase
+        .from('portfolio')
+        .delete()
+        .eq('id', id);
+      if (!error) return true;
+      console.error('Supabase delete portfolio error, falling back to mock:', error);
+    }
+    const current = getMockPortfolio();
+    const filtered = current.filter(item => item.id !== id);
+    saveMockPortfolio(filtered);
+    return true;
+  },
+
+  async updatePortfolioItem(id: string, updates: Partial<PortfolioItem>): Promise<PortfolioItem | null> {
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('portfolio')
+        .update(updates)
+        .eq('id', id)
+        .select()
+        .single();
+      if (!error) return data as PortfolioItem;
+      console.error('Supabase update portfolio error, falling back to mock:', error);
+    }
+
+    const current = getMockPortfolio();
+    const index = current.findIndex(item => item.id === id);
+    if (index !== -1) {
+      current[index] = { ...current[index], ...updates };
+      saveMockPortfolio(current);
+      return current[index];
+    }
+    return null;
   }
 };

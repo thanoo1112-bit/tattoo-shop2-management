@@ -630,3 +630,195 @@ body {
   0% { transform: rotate(0deg); }
   100% { transform: rotate(360deg); }
 }
+
+/* Minimalist Raw Industrial Theme for Artist Dashboard - Color tones matched with storefront */
+.artist-dashboard-theme {
+  font-family: 'Space Grotesk', sans-serif !important;
+}
+
+.artist-dashboard-theme .dashboard-grid {
+  background-color: var(--bg-main) !important;
+  font-family: 'Space Grotesk', sans-serif !important;
+}
+
+.artist-dashboard-theme .sidebar {
+  background-color: var(--bg-card) !important;
+  box-shadow: none !important;
+  border-right: 1px solid var(--border-color) !important;
+}
+
+.artist-dashboard-theme .sidebar-btn.active {
+  background-color: var(--bg-main) !important;
+  border-left: 4px solid #D97706 !important;
+  color: #D97706 !important;
+}
+
+.artist-dashboard-theme .stat-card {
+  padding: 1.25rem !important; /* Compact stat cards */
+  box-shadow: var(--shadow-flat) !important;
+  border-radius: 0px !important;
+  border: 1px solid var(--border-color) !important;
+  background-color: var(--bg-card) !important;
+}
+
+.artist-dashboard-theme .stat-value {
+  font-size: 2.2rem !important; /* Slightly more compact value text */
+  font-family: 'Space Grotesk', sans-serif !important;
+  color: var(--text-primary) !important;
+}
+
+.artist-dashboard-theme .table-container {
+  box-shadow: var(--shadow-flat) !important;
+  border-radius: 0px !important;
+  border: 1px solid var(--border-color) !important;
+  background-color: var(--bg-card) !important;
+}
+
+.artist-dashboard-theme .admin-table th {
+  background-color: var(--bg-card) !important;
+  color: var(--text-primary) !important;
+  font-weight: 700 !important;
+  border-bottom: 1px solid var(--border-color) !important;
+  font-family: 'Space Grotesk', sans-serif !important;
+  font-size: 0.85rem !important;
+}
+
+.artist-dashboard-theme .admin-table td {
+  border-bottom: 1px solid var(--border-color) !important;
+  font-family: 'Space Grotesk', sans-serif !important;
+  font-size: 0.85rem !important;
+  color: var(--text-primary) !important;
+}
+
+/* Bento Grid Dashboard Specific Layouts */
+.bento-grid-container {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  width: 100%;
+}
+
+.bento-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1rem;
+}
+
+.bento-workspace-row {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1.25fr;
+  gap: 1.25rem;
+}
+
+.bento-bottom-row {
+  display: grid;
+  grid-template-columns: 2fr 1.2fr;
+  gap: 1.25rem;
+}
+
+.bento-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-flat);
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  transition: all 0.2s ease;
+}
+
+.bento-card.active-glow {
+  border: 1.5px solid #D97706 !important;
+  box-shadow: 3px 3px 0px #D97706 !important;
+}
+
+.bento-card-title {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border-color);
+  padding-bottom: 0.5rem;
+  margin-bottom: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.bento-stat-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  padding: 1rem 1.25rem;
+  box-shadow: var(--shadow-flat);
+}
+
+.bento-stat-num {
+  font-size: 2.2rem;
+  font-weight: 800;
+  font-family: 'Space Grotesk', sans-serif;
+  color: var(--text-primary);
+  line-height: 1;
+}
+
+/* Custom compact input elements for raw styling */
+.bento-input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+}
+
+.bento-input-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+}
+
+.bento-input {
+  background-color: var(--bg-main);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  padding: 0.4rem 0.6rem;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 0.85rem;
+  border-radius: 0px;
+}
+
+.bento-input:focus {
+  outline: none;
+  border-color: #D97706;
+}
+
+/* Modal Drawer under Row style */
+.bento-row-drawer {
+  background-color: var(--bg-darker);
+  border: 1.5px solid var(--border-color);
+  padding: 1.25rem;
+  margin-top: 0.5rem;
+  display: flex;
+  gap: 1.5rem;
+}
+
+@media (max-width: 1200px) {
+  .bento-workspace-row {
+    grid-template-columns: 1fr;
+  }
+  .bento-bottom-row {
+    grid-template-columns: 1fr;
+  }
+  .bento-stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .bento-stats-grid {
+    grid-template-columns: 1fr;
+  }
+}

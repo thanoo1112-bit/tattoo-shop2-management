@@ -633,12 +633,30 @@ body {
 
 /* Minimalist Raw Industrial Theme for Artist Dashboard - Color tones matched with storefront */
 .artist-dashboard-theme {
-  font-family: 'Space Grotesk', sans-serif !important;
+  font-family: var(--font-body) !important;
 }
 
 .artist-dashboard-theme .dashboard-grid {
   background-color: var(--bg-main) !important;
-  font-family: 'Space Grotesk', sans-serif !important;
+  font-family: var(--font-body) !important;
+}
+
+.artist-dashboard-theme .bento-card {
+  justify-content: flex-start !important;
+}
+
+/* Force headings and logo inside artist dashboard to use font-heading */
+.artist-dashboard-theme .nav-logo,
+.artist-dashboard-theme h1,
+.artist-dashboard-theme h2,
+.artist-dashboard-theme h3,
+.artist-dashboard-theme h4,
+.artist-dashboard-theme h5,
+.artist-dashboard-theme h6,
+.artist-dashboard-theme .bento-card-title {
+  font-family: var(--font-heading) !important;
+  text-transform: none !important;
+  letter-spacing: 0px !important;
 }
 
 .artist-dashboard-theme .sidebar {
@@ -712,8 +730,9 @@ body {
 
 .bento-bottom-row {
   display: grid;
-  grid-template-columns: 2fr 1.2fr;
+  grid-template-columns: 1fr;
   gap: 1.25rem;
+  align-items: start;
 }
 
 .bento-card {

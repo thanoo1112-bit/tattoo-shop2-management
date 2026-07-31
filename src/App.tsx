@@ -19,7 +19,9 @@ import {
   Moon,
   DollarSign,
   Layers,
-  Shield
+  Shield,
+  Menu,
+  X
 } from 'lucide-react';
 import { bookingService, Booking, PortfolioItem, isSupabaseConfigured } from './supabase';
 import confetti from 'canvas-confetti';
@@ -67,6 +69,7 @@ function App() {
   const [activeTab, setActiveTab] = useState<'home' | 'gallery' | 'booking' | 'tracker' | 'login' | 'dashboard'>(() => {
     return (localStorage.getItem('157_active_tab') as any) || 'home';
   });
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   // Missing Bento Dashboard States
   const [selectedQueueBooking, setSelectedQueueBooking] = useState<Booking | null>(null);
@@ -1117,45 +1120,76 @@ function App() {
       {/* Artist Dashboard */}
       {activeTab === 'dashboard' && (
         <div className="dashboard-grid">
-          {/* Sidebar */}
-          <aside className="sidebar">
-            <div className="nav-logo" style={{ fontSize: '1.4rem' }}>
-              <Flame size={24} style={{color: '#f59e0b'}} />
+          {/* Mobile Top Header bar for Hamburger Menu */}
+          <div className="mobile-dashboard-header">
+            <button 
+              onClick={() => setIsMobileMenuOpen(true)}
+              style={{ background: 'none', border: 'none', color: 'var(--text-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0.5rem' }}
+            >
+              <Menu size={24} />
+            </button>
+            <div className="nav-logo" style={{ fontSize: '1.2rem', margin: 0 }}>
               157 <span>TATTOO</span>
+            </div>
+            <div style={{ width: '36px' }}></div>
+          </div>
+
+          {/* Mobile Menu Backdrop Overlay */}
+          {isMobileMenuOpen && (
+            <div 
+              style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(3px)', zIndex: 998 }} 
+              onClick={() => setIsMobileMenuOpen(false)}
+            />
+          )}
+
+          {/* Sidebar Drawer */}
+          <aside className={`sidebar ${isMobileMenuOpen ? 'open' : ''}`}>
+            <div className="nav-logo" style={{ fontSize: '1.4rem', justifyContent: 'space-between', display: 'flex', alignItems: 'center', width: '100%' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Flame size={24} style={{color: '#f59e0b'}} />
+                157 <span>TATTOO</span>
+              </div>
+              <button 
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="mobile-close-btn"
+                style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}
+              >
+                <X size={20} />
+              </button>
             </div>
             
             <div className="sidebar-menu">
               <button 
                 className={`sidebar-btn ${dashSection === 'bookings' ? 'active' : ''}`}
-                onClick={() => setDashSection('bookings')}
+                onClick={() => { setDashSection('bookings'); setIsMobileMenuOpen(false); }}
               >
                 <Calendar size={18} />
                 คิวจอง & ปฏิทิน
               </button>
               <button 
                 className={`sidebar-btn ${dashSection === 'crm' ? 'active' : ''}`}
-                onClick={() => setDashSection('crm')}
+                onClick={() => { setDashSection('crm'); setIsMobileMenuOpen(false); }}
               >
                 <Users size={18} />
                 ฐานข้อมูลลูกค้า (CRM)
               </button>
               <button 
                 className={`sidebar-btn ${dashSection === 'sessions' ? 'active' : ''}`}
-                onClick={() => setDashSection('sessions')}
+                onClick={() => { setDashSection('sessions'); setIsMobileMenuOpen(false); }}
               >
                 <Layers size={18} />
                 ผลงาน & ความคืบหน้า
               </button>
               <button 
                 className={`sidebar-btn ${dashSection === 'payments' ? 'active' : ''}`}
-                onClick={() => setDashSection('payments')}
+                onClick={() => { setDashSection('payments'); setIsMobileMenuOpen(false); }}
               >
                 <DollarSign size={18} />
                 การชำระเงิน & มัดจำ
               </button>
               <button 
                 className={`sidebar-btn ${dashSection === 'aftercare' ? 'active' : ''}`}
-                onClick={() => setDashSection('aftercare')}
+                onClick={() => { setDashSection('aftercare'); setIsMobileMenuOpen(false); }}
               >
                 <Shield size={18} />
                 คู่มือการดูแลหลังสัก
@@ -1165,7 +1199,7 @@ function App() {
             {/* Toggle Theme in Dashboard Sidebar Footer */}
             <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
               <button 
-                onClick={() => setThemeMode(themeMode === 'light' ? 'dark' : 'light')} 
+                onClick={() => { setThemeMode(themeMode === 'light' ? 'dark' : 'light'); setIsMobileMenuOpen(false); }} 
                 className="sidebar-btn"
                 style={{ color: 'var(--text-primary)', width: '100%' }}
               >
@@ -1175,7 +1209,7 @@ function App() {
               <button 
                 className="sidebar-btn" 
                 style={{ color: '#e11d48', width: '100%' }}
-                onClick={() => { setIsLoggedIn(false); setActiveTab('home'); }}
+                onClick={() => { setIsLoggedIn(false); setActiveTab('home'); setIsMobileMenuOpen(false); }}
               >
                 <LogOut size={18} />
                 ออกจากระบบ

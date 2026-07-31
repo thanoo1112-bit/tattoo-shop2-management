@@ -601,39 +601,66 @@ body {
     grid-template-columns: 1fr;
   }
   .sidebar {
+    position: fixed;
+    top: 0;
+    left: -280px;
+    width: 280px;
+    height: 100vh;
+    z-index: 999;
+    background-color: var(--bg-card);
+    border-right: 1px solid var(--border-color);
+    box-shadow: 5px 0 15px rgba(0,0,0,0.5);
+    transition: left 0.3s cubic-bezier(0.16, 1, 0.3, 1);
     display: flex;
-    height: auto;
-    position: relative;
-    border-right: none;
-    border-bottom: var(--border-width) solid var(--border-color);
-    padding: 1.25rem 1rem;
     flex-direction: column;
-    gap: 1rem;
+    padding: 2rem 1.5rem;
+  }
+  .sidebar.open {
+    left: 0;
   }
   .sidebar .nav-logo {
-    display: none;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 2rem;
+    width: 100%;
   }
   .sidebar-menu {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 0.5rem;
+    flex-direction: column;
+    gap: 0.75rem;
+    width: 100%;
   }
   .sidebar-btn {
-    flex: 1 1 calc(50% - 0.5rem);
-    justify-content: center;
-    padding: 0.6rem;
-    font-size: 0.8rem;
+    width: 100%;
+    justify-content: flex-start;
+    padding: 0.8rem;
   }
   .sidebar > div:last-child {
-    margin-top: 0.5rem !important;
-    flex-direction: row !important;
-    width: 100%;
+    margin-top: auto !important;
+    flex-direction: column !important;
     gap: 0.5rem !important;
   }
   .sidebar > div:last-child button {
-    flex: 1;
-    justify-content: center;
+    justify-content: flex-start;
+  }
+  .mobile-close-btn {
+    display: flex !important;
+  }
+  
+  /* Mobile Dashboard Header Bar */
+  .mobile-dashboard-header {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    background-color: var(--bg-card);
+    border-bottom: 1px solid var(--border-color);
+    padding: 0.8rem 1.5rem;
+    position: sticky;
+    top: 0;
+    z-index: 900;
+  }
+  .dashboard-content {
+    padding: 1.5rem 1rem !important;
   }
   .stats-row {
     grid-template-columns: 1fr;
@@ -872,4 +899,12 @@ body {
   .bento-stats-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* Default styling to hide mobile header on desktop */
+.mobile-dashboard-header {
+  display: none;
+}
+.mobile-close-btn {
+  display: none;
 }
